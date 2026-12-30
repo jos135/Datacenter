@@ -47,7 +47,7 @@ const place = () => `${open!.name} ${open!.id} ${open!.name === 'board' ? choice
 addEventListener('resize', () => { if (open && game.world) fit($('panel'), place()); if (!$('start').hidden) fitStart($('start')); });
 const orbitMode = (on: boolean) => { view.showOrbit(on); document.body.classList.toggle('orbit', on); };
 const ui: Ui = {
-  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; refit(); open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = controls.tray = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
+  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; refit(); open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
   close() { if (!open) return; open = null; orbitMode(false); shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
   isOpen: () => !!open || !$('chatform').hidden || !$('start').hidden,
   chat() { controls.keys.clear(); controls.unlock(); $('chatform').hidden = false; $('chattext').focus(); },

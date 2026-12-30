@@ -196,7 +196,7 @@ export class Controls {
   pos = new THREE.Vector3(0, EYE, 1.6);
   update(dt: number) {
     const w = game.world, cam = this.view.camera; if (!w) return;
-    const on = (...c: string[]) => (c.some(k => this.keys.has(k)) ? 1 : 0), open = this.ui.isOpen();
+    const on = (...c: string[]) => (c.some(k => this.keys.has(k)) ? 1 : 0), open = this.ui.isOpen(); if (open) this.tray = null;
     const f = open ? 0 : on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), s = open ? 0 : on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft');
     if (f || s) {
       const box = carried(), load = box ? [1, 0.55, 0.95][Math.min(2, box.holders.length)] : 1, run = on('ShiftLeft', 'ShiftRight') && !(box && box.holders.length < 2) ? 1.55 : 1, v = 2.9 * run * load * fx(w, 'shoes', 1.12) * ((me()?.coffee ?? 0) > 0 ? 1.4 : 1) * dt / Math.hypot(f, s), sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), stuck = this.solid(this.pos.x, this.pos.z);
