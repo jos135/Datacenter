@@ -35,7 +35,10 @@ export class Controls {
     });
     c.addEventListener('pointermove', e => {
       if (this.locked) { if (performance.now() > this.swallow) this.turn(e.movementX, e.movementY, 0.0022); return; }
-      const d = this.drag; if (!d || d.id !== e.pointerId) return;
+      const d = this.drag;
+      // After Escape the browser may wait for a key or click before it holds the mouse. Until then moving it turns the view as well.
+      if (!d && this.want && e.pointerType === 'mouse') { this.turn(e.movementX, e.movementY, 0.0022); return; }
+      if (!d || d.id !== e.pointerId) return;
       const dx = e.clientX - d.x, dy = e.clientY - d.y; d.far += Math.abs(dx) + Math.abs(dy); d.x = e.clientX; d.y = e.clientY; this.turn(dx, dy, 0.0034);
     });
     const up = (e: PointerEvent) => { const d = this.drag; this.drag = null; if (d && d.far < 6 && e.type === 'pointerup') { if (!this.placing && !held() && e.button === 0) this.lock(); else this.press(e.button); } };
@@ -44,14 +47,26 @@ export class Controls {
     document.addEventListener('pointerlockchange', () => {
       this.swallow = performance.now() + 60;
       // Escape lets go of the mouse. The browser keeps that key for itself, so the menu opens here.
-      if (this.locked) this.wasLocked = true; else if (this.wasLocked) { this.wasLocked = false; if (game.world && !this.ui.isOpen() && !this.freed) { if (this.placing) this.placing = null; this.ui.open('menu'); } this.freed = false; }
+      if (this.locked) { this.wasLocked = true; if (!this.want || this.ui.isOpen()) this.unlock(); }
+      else if (this.wasLocked) { this.wasLocked = false; const freed = this.freed; this.freed = false; if (freed) this.grab(); else { this.want = false; if (game.world && !this.ui.isOpen()) { if (this.placing) this.placing = null; this.ui.open('menu'); } } }
     });
+    // Capture, so that the chat box cannot hide these keys. A new key or click is also what a browser may want before it gives the mouse back.
+    addEventListener('keydown', e => { if (e.code === 'Escape') this.escape = true; else this.again(); }, true);
+    addEventListener('keyup', e => { if (e.code === 'Escape') { this.escape = false; this.again(); } }, true);
+    addEventListener('blur', () => { this.escape = false; }); addEventListener('pointerup', () => this.again());
   }
   get locked() { return document.pointerLockElement === this.view.canvas; }
   /** Holds the mouse, so that it turns the view. Dragging works too if the browser refuses. */
-  lock() { if (this.locked || !game.world || this.ui.isOpen()) return; try { const p = this.view.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* dragging still works */ } }
-  private wasLocked = false; private freed = false;
-  unlock() { if (this.locked) { this.freed = true; document.exitPointerLock(); } }
+  lock() { if (!game.world || this.ui.isOpen()) return; this.want = true; this.again(); }
+  private wasLocked = false; private freed = false; private want = false; private escape = false; private until = 0; private timer = 0;
+  unlock() { this.want = false; if (this.locked) { this.freed = true; document.exitPointerLock(); } }
+  private again() { this.until = performance.now() + 2500; this.grab(); }
+  /** Asks for the mouse and keeps trying for a moment: browsers refuse for over a second after Escape. While Escape is down it waits, because that same press would let go of the mouse again. */
+  private grab() {
+    clearTimeout(this.timer); if (!this.want || this.locked || this.escape || this.ui.isOpen()) return;
+    try { const p = this.view.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* dragging still works */ }
+    if (performance.now() < this.until) this.timer = window.setTimeout(() => this.grab(), 200);
+  }
   private turn(dx: number, dy: number, k: number) { if (this.ui.isOpen()) return; k *= prefs.mouse / 100; if (prefs.flip) dy = -dy; this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.45, 1.45); }
   private rotate(n: number) { if (this.placing) { this.placing.r = (this.placing.r + n + 4) % 4; play('turn'); } }
 
