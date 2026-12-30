@@ -57,7 +57,7 @@ const controls = new Controls(view, ui);
 
 const todo: Record<string, (a: string) => void> = {
   open: a => { const [n, id] = a.split(':'); if (open?.name === n && !id) ui.close(); else ui.open(n, Number(id ?? 0)); }, close: () => ui.close(),
-  cmd: a => cmd(JSON.parse(a)), shop: a => { choice.shop = a; }, place: a => controls.start(a), bay: a => { choice.bay = Number(a); },
+  cmd: a => cmd(JSON.parse(a)), shop: a => { choice.shop = a; }, place: a => controls.start(a), tray: () => controls.startTray(), bay: a => { choice.bay = Number(a); },
   move: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.start(m.kind, m.id); }, sell: a => { choice.sell = Number(a); },
   copy: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.copy(m); }, endRegular: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'endRegular', id }); choice.cancel = 0; } else choice.cancel = id; },
   tab: a => { choice.tab = a; if (open?.name !== 'board') ui.open('board'); else $('panel').querySelector('main')?.scrollTo(0, 0); },
@@ -201,13 +201,13 @@ const html = (id: string, text: string) => { const el = $(id); if (el.dataset.h 
 // The guided start: one step at a time, an arrow above the machine to walk to and a bright edge around the right button.
 let hint: Hint | null = null, tip: Advice | null = null; const edge = document.createElement('style'); document.head.append(edge);
 function showGuide(w: World) {
-  hint = choice.guide && !w.crisis && !controls.placing ? guide(w, game.you) : null; $('guide').hidden = !hint || !!open;
+  hint = choice.guide && !w.crisis && !controls.placing && !controls.tray ? guide(w, game.you) : null; $('guide').hidden = !hint || !!open;
   const pick = hint?.item ? `[data-do=place][data-a="${hint.item}"],[data-do=shop][data-a="${DEF[hint.item].group}"]:not(.on)` : hint?.tab ? `[data-do=tab][data-a=${hint.tab}]:not(.on)` : ''; const css = pick && `:is(${pick}){outline:3px solid var(--cyan);outline-offset:2px}`;
   if (edge.textContent !== css) edge.textContent = css;
   tip = choice.guide && !hint ? advise(w) : null;
   if (hint) html('guide', `<small>Step ${hint.step} of ${GUIDE_STEPS}</small><strong>${hint.title}</strong><p>${hint.text}</p>`);
 }
-function guideMark(t: number) { const at = hint?.at ?? (controls.placing || hint ? undefined : tip?.at), m = at && !open ? game.world!.machines.find(q => q.id === at) : undefined, el = $('guidemark'); el.hidden = !m; if (m) pin(el, m.x, DEF[m.kind].h + 0.3 + Math.abs(Math.sin(t * 3)) * 0.15, m.z); }
+function guideMark(t: number) { const at = hint?.at ?? (controls.placing || controls.tray || hint ? undefined : tip?.at), m = at && !open ? game.world!.machines.find(q => q.id === at) : undefined, el = $('guidemark'); el.hidden = !m; if (m) pin(el, m.x, DEF[m.kind].h + 0.3 + Math.abs(Math.sin(t * 3)) * 0.15, m.z); }
 function hud() {
   showGuide(game.world!);
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));

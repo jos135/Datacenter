@@ -102,6 +102,16 @@ export function cable(kind: CableKind, pts: V3[], plugs: [boolean, boolean] = [t
   return group;
 }
 
+/** A wire tray along x, with rods up to the ceiling. */
+export function trayArt(len: number, up: number) {
+  const g = new THREE.Group(), long = len + 0.32;
+  for (const z of [-0.16, 0.16]) g.add(box(long, 0.07, 0.014, M.steel, [0, 0, z], 0.004));
+  for (const z of [-0.08, 0, 0.08]) g.add(box(long, 0.008, 0.01, M.steel, [0, -0.032, z]));
+  const n = Math.max(1, Math.round(len / 0.25)); for (let i = 0; i <= n; i++) g.add(box(0.012, 0.008, 0.32, M.steel, [(i / n - 0.5) * len, -0.034, 0]));
+  const rods = Math.max(1, Math.round(len / 2)); for (let i = 0; i <= rods; i++) for (const z of [-0.172, 0.172]) g.add(box(0.012, up, 0.012, M.dark, [(i / rods - 0.5) * (len - 0.1), up / 2, z]));
+  return g;
+}
+
 export type Draw = (g: CanvasRenderingContext2D, W: number, H: number) => void;
 export type Screen = THREE.Mesh & { redraw: (d: Draw) => void };
 /** Text or a small drawing on a lit screen. */

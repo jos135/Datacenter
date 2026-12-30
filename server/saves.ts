@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DEF, PART } from '../shared/catalog.ts';
 import { LEVELS } from '../shared/campaign.ts';
 import { carryOn, newWorld } from '../shared/sim.ts';
+import { goodTrays } from '../shared/trays.ts';
 import type { World } from '../shared/types.ts';
 
 const KEEP = 10;
@@ -16,6 +17,7 @@ export function readWorld(text: string): World {
   if (!LEVELS[w.level - 1] || (!Number.isFinite(w.money) && w.level < 13)) throw new Error('The save file is damaged.');
   if (w.machines.some(m => !DEF[m.kind] || m.slots?.some(s => s && !PART[s]))) throw new Error('The save file uses unknown machines or parts.');
   w.cables = w.cables.filter(c => ids.has(c.a) && (c.b === null || ids.has(c.b)));
+  w.trays = goodTrays(w.trays);
   return carryOn(w);
 }
 

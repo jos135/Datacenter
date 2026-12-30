@@ -1,7 +1,6 @@
 // Copying a rack: the same frame, parts and job, with its cables already connected.
 import { CABLE, DEF, PART } from './catalog.ts';
-import { cableLength, costOf, freePort, partCost, placeProblem, reach, route } from './commands.ts';
-import { fx } from './research.ts';
+import { cableLength, cablePrice, costOf, freePort, lead, partCost, placeProblem, reach, route } from './commands.ts';
 import type { Cable, CableKind, Machine, World } from './types.ts';
 
 export interface CopyPlan { price: number; why: string; wires: Cable[]; /** Cables that find no free socket nearby. */ open: CableKind[] }
@@ -28,7 +27,7 @@ export function planCopy(w: World, m: Machine, x: number, z: number, r: number):
       const c: Cable = { id: 0, kind, a: q.id, pa, b: -1, pb: 0, pts: [], holder: null }, len = cableLength(route(trial, c));
       if (len <= far) { best = c; far = len; }
     }
-    if (best) { plan.wires.push(best); plan.price += far * CABLE[kind].price * fx(w, 'clips', 0.5); } else plan.open.push(kind);
+    if (best) { best = lead(trial, best); plan.wires.push(best); plan.price += cablePrice(trial, best); } else plan.open.push(kind);
   }
   plan.price = Math.ceil(plan.price);
   return plan;

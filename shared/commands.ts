@@ -8,6 +8,7 @@ import { choosePerk, fx, study } from './research.ts';
 import { HATS } from './style.ts';
 import { planUpgrades } from './upgrade.ts';
 import { planCopy } from './copy.ts';
+import { dropPos, planTray, TRAY, trayInWay, trayLength, trayWay, usesTray } from './trays.ts';
 import { endRegular, growRegular, signRegular } from './regulars.ts';
 import { rackSpec, random, repairStep, startUpdate, type Emit } from './sim.ts';
 import type { Cable, CableKind, Command, Machine, Player, Project, Vec2, World } from './types.ts';
@@ -24,14 +25,16 @@ export function placeProblem(w: World, kind: string, x: number, z: number, r: nu
   if (room.blocked.some(b => hit(...b))) return 'Something is in the way.';
   for (const m of w.machines) if (m.id !== ignore) { const [ow, od] = size(DEF[m.kind], m.r); if (hit(m.x, m.z, ow, od)) return 'Something is in the way.'; }
   for (const c of w.crates) { const [ow, od] = size(DEF[c.kind], c.r); if (hit(c.tx, c.tz, ow, od)) return 'A crate will be unpacked here.'; }
+  if (trayInWay(w, kind, x, z, r)) return 'A cable tray hangs too low here.';
   return '';
 }
 
-/** The full floor path of a cable. Corners are added so that cables run square to the walls. */
+/** The full path of a cable, on the floor or over the trays. Corners are added so that cables run square to the walls. */
 export function route(w: World, c: Cable, end?: Vec2): Vec2[] {
   const a = w.machines.find(m => m.id === c.a)!, b = c.b === null ? undefined : w.machines.find(m => m.id === c.b);
   const pa = portPos(a, c.kind, c.pa), stops: Vec2[] = [[pa.ox, pa.oz], ...c.pts];
-  if (b) { const q = portPos(b, c.kind, c.pb); stops.push([q.ox, q.oz]); } else if (end) stops.push(end);
+  if (b && c.over) { const p = dropPos(a, c.kind, c.pa), q = dropPos(b, c.kind, c.pb); stops.splice(0, stops.length, [p.x, p.z], ...c.over, [q.x, q.z]); }
+  else if (b) { const q = portPos(b, c.kind, c.pb); stops.push([q.ox, q.oz]); } else if (end) stops.push(end);
   const out: Vec2[] = [stops[0]];
   for (const s of stops.slice(1)) {
     const l = out.at(-1)!;
@@ -66,6 +69,15 @@ const partsValue = (m: Machine) => (m.slots ?? []).reduce((s, q) => s + (q ? PAR
 export const costOf = (w: World, kind: string) => Math.round(DEF[kind].price * fx(w, 'penny', 0.92));
 export const partCost = (w: World, price: number) => Math.round(price * fx(w, 'tinker', 0.92));
 export const reach = (w: World) => MAX_CABLE * fx(w, 'clips', 1.5);
+/** The same cable over the trays, or null if they don't join its machines or the way is too long. */
+export function overhead(w: World, c: Cable): Cable | null {
+  const over = trayWay(w, c), up = over && { ...c, over }; return up && cableLength(route(w, up)) <= reach(w) * TRAY.reach ? up : null;
+}
+/** How a cable will run: over the trays where they lead there, unless the player laid it over the floor by hand. */
+export const lead = (w: World, c: Cable): Cable => (c.pts.length ? null : overhead(w, c)) ?? c;
+export const cablePrice = (w: World, c: Cable) => cableLength(route(w, c)) * CABLE[c.kind].price * fx(w, 'clips', 0.5);
+/** Cables on the floor that could go over the trays. */
+export const liftable = (w: World) => w.cables.flatMap(c => (c.b !== null && !c.over && overhead(w, c)) || []);
 export const upgradeCost = (w: World, m: Machine) => Math.max(0, costOf(w, nextUp(m.kind)!.id) - Math.floor(DEF[m.kind].price * RESALE));
 export const saleValue = (m: Machine) => Math.floor((DEF[m.kind].price + partsValue(m)) * RESALE);
 
@@ -233,9 +245,9 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       if (ins && start !== q.pa < ins) { pa = freePort(w, a, q.kind, start); if (pa < 0) no(start ? 'Every input of the combiner is in use.' : 'Every outlet of the combiner is in use.'); }
       const port = freePort(w, m, q.kind, mix ? feeder(a) : undefined);
       if (port < 0) no(mix ? `Every ${feeder(a) ? 'input' : 'outlet'} of the combiner is in use.` : 'No free socket for this cable.');
-      const done: Cable = { ...q, pa, b: m.id, pb: port, holder: null }, len = cableLength(route(w, done));
-      if (len > reach(w)) no('The cable is not long enough.');
-      pay(w, len * CABLE[q.kind].price * fx(w, 'clips', 0.5));
+      const done = lead(w, { ...q, pa, b: m.id, pb: port, holder: null });
+      if (!done.over && cableLength(route(w, done)) > reach(w)) no('The cable is not long enough.');
+      pay(w, cablePrice(w, done));
       stat(w, me.name).cables++;
       if (q.from && q.from !== me.name) { together(w, [q.from, me.name], 6); emit({ type: 'good', text: `${q.from} and ${me.name} laid a cable together.` }); }
       delete (done as Partial<Cable>).from; delete q.from; Object.assign(q, done); emit({ type: 'toast', text: '', sound: 'plug' });
@@ -260,6 +272,27 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       return;
     }
     case 'ccut': { const i = w.cables.findIndex(x => x.id === c.id); if (i < 0) no('That cable is gone.'); w.cables.splice(i, 1); emit({ type: 'toast', text: '', sound: 'plug' }); return; }
+    case 'tray': {
+      const plan = planTray(w, num(c.x), num(c.z), num(c.x2), num(c.z2));
+      unlock(w, TRAY.level); if (plan.why) no(plan.why);
+      pay(w, plan.price); for (const t of plan.fresh) w.trays.push({ id: w.nextId++, ...t }); emit({ type: 'toast', text: '', sound: 'place' });
+      return;
+    }
+    case 'untray': {
+      const t = w.trays.find(q => q.id === c.id) ?? no('That tray is gone.'); w.trays.splice(w.trays.indexOf(t), 1); w.money += Math.floor(trayLength(t) * TRAY.price * RESALE);
+      // Cables that lay in it take another way, or go back to the floor. They stay connected.
+      let down = 0;
+      for (const q of w.cables) if (q.over && usesTray(route(w, q), t)) { const up = overhead(w, q); if (up) q.over = up.over; else { delete q.over; down++; } }
+      emit({ type: 'toast', text: down ? `${down === 1 ? 'One cable is' : `${down} cables are`} back on the floor, and still connected.` : '', sound: 'place' });
+      return;
+    }
+    case 'over': {
+      const list = c.id === undefined ? w.cables.filter(q => q.b !== null) : [w.cables.find(q => q.id === c.id && q.b !== null) ?? no('That cable is gone.')]; let n = 0;
+      if (c.on !== true) { for (const q of list) if (q.over) { delete q.over; n++; } if (!n) no('It is already on the floor.'); }
+      else { for (const q of list) if (!q.over) { const up = overhead(w, q); if (up) { q.over = up.over; n++; } } if (!n) no(`No tray leads from one machine to the other. Trays must hang within ${TRAY.side} meters of both.`); }
+      emit({ type: 'toast', text: n > 1 ? `${n} cables now run ${c.on === true ? 'over the trays' : 'on the floor'}.` : '', sound: 'plug' });
+      return;
+    }
     case 'develop': {
       const q = c.plan;
       if (!q || typeof q !== 'object' || !Object.hasOwn(KINDS, q.kind) || !Object.hasOwn(GENRE, q.genre) || GENRE[q.genre].kind !== q.kind) no('Choose a kind and a genre.');
