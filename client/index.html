@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Garage to Gigawatt: graphics test</title>
+<meta name="claude:search" content="A walkable first-person 3D garage with server racks, cables, a generator and small robot workers. It is a graphics test for a co-op data center tycoon game in the browser: walk around, look at the racks, open the rack panel and check the frame rate.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/src/ui/hud.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of the garage"></canvas>
+<div id="tags"></div>
+<div id="cross"></div>
+<header class="hud">
+  <div class="card level"><b class="ring">1</b><div><strong>Spare Garage</strong><small>First rack online</small></div></div>
+  <div class="stats">
+    <span class="card"><i class="c"></i>Compute <b id="s-compute">42</b></span>
+    <span class="card"><i class="p"></i>Power <b>3.1 / 5 kW</b></span>
+    <span class="card"><i class="m"></i><b id="s-rate">+$214</b> /min</span>
+    <span class="card"><i class="m"></i><b id="s-cash">$4,397</b></span>
+  </div>
+</header>
+<aside id="panel" class="card" hidden></aside>
+<div id="prompt" class="card" hidden><kbd>E</kbd> Open <span id="prompt-name"></span></div>
+<footer class="hud">
+  <div class="card keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Drag</kbd> Look</span><span><kbd>E</kbd> Rack panel</span></div>
+  <div class="card job"><span>Pocket Farm <small>Game</small></span><progress max="100" value="46"></progress></div>
+  <div class="card quality"><button id="quality" type="button">Quality: high</button><span id="fps">-- fps</span></div>
+</footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Garage to Gigawatt: add this block to /etc/caddy/Caddyfile in the Proxmox LXC.
+# Replace 192.168.1.50 with the local IP address of the Windows PC.
+game.riskybois.nl {
+	encode zstd gzip
+
+	# WebSockets need no extra settings in Caddy.
+	reverse_proxy 192.168.1.50:3000 {
+		# Keep players connected for a while when Caddy reloads its config.
+		stream_close_delay 5m
+	}
+}
