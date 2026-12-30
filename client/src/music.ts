@@ -5,10 +5,10 @@ import { prefs } from './prefs';
 const CHORDS = [[0, 4, 7, 11], [9, 12, 16, 19], [5, 9, 12, 16], [7, 11, 14, 17], [4, 7, 11, 14], [9, 12, 16, 21], [2, 5, 9, 12], [7, 11, 14, 21]], SCALE = [0, 2, 4, 7, 9, 12, 14, 16];
 let next = 0, beat = 0, gain: GainNode | null = null, walk = 4;
 const hz = (n: number) => 440 * 2 ** ((n - 69) / 12);
-export function music(night: boolean, tense: boolean) {
+export function music(night: boolean, tense: boolean, duck = false) {
   const a = audio(); if (!a) return; const { ctx, out } = a;
   if (!gain) { gain = ctx.createGain(); gain.gain.value = 0; const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 1900; gain.connect(soft); soft.connect(out); }
-  gain.gain.setTargetAtTime(prefs.music / 100 * 0.17, ctx.currentTime, 0.6);
+  gain.gain.setTargetAtTime(prefs.music / 100 * (duck ? 0.06 : 0.17), ctx.currentTime, 0.6);
   if (!prefs.music) { next = 0; return; }
   if (next < ctx.currentTime) next = ctx.currentTime + 0.1;
   const step = tense ? 0.27 : night ? 0.4 : 0.34, root = night ? 55 : 60;
