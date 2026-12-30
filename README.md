@@ -26,6 +26,7 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | U | Upgrade the rack you look at. The Racks tab upgrades all of them |
 | G | Move a machine |
 | K | Copy the machine you look at. A rack comes with its parts, job and cables |
+| Y | Move the cable you look at between the floor and the trays. While building trays, it moves all cables up |
 | T, in the shop | Order it as a crate and carry it in together, for a discount |
 | H | High five |
 | 4, 5, 6 | Wave, dance or cheer |
@@ -39,6 +40,7 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 
 ## Good to know
 
+- Cable trays (Shop, Trays tab, from level 2) hang from the ceiling. New cables run over them by themselves when a tray passes within 1.5 meters of both machines. Click on the floor while you pull a cable to keep it on the floor.
 - Copy a whole rack with K. Parts, job and cables come along if a splitter on the same line has a free socket.
 - The Racks tab divides racks over jobs. Regular customers (from level 5, Market tab) use the racks set to Rental.
 - Developers can release updates by themselves. Switch it on in the Products tab.

@@ -13,7 +13,9 @@ export interface Machine {
   slots?: (string | null)[]; mode?: Mode; worker?: { role: Role; name: string };
   fault?: Fault; heat?: number; s?: Status;
 }
-export interface Cable { id: number; kind: CableKind; a: number; pa: number; b: number | null; pb: number; pts: Vec2[]; holder: string | null; from?: string }
+export interface Cable { id: number; kind: CableKind; a: number; pa: number; b: number | null; pb: number; pts: Vec2[]; holder: string | null; from?: string; /** Set when the cable goes over the trays: its corners up there. */ over?: Vec2[] }
+/** A straight piece of cable tray under the ceiling, on a half metre grid. */
+export interface Tray { id: number; a: Vec2; b: Vec2 }
 export interface Plan { kind: Kind; genre: string; audience: number; price: number; scope: number; mix: [number, number, number]; name: string; logo?: number }
 export interface Project extends Plan { id: number; work: number; done: number; type: 'new' | 'update' | 'core' | 'sat' | 'mind'; target?: number; hot: boolean }
 export interface Product extends Plan { id: number; score: number; review: string; peak: number; age: number; version: number; income: number; viral?: number; /** The AI model inside, by name. */ model?: string; copy?: { by: number; left: number }; /** Developers leave this product alone. */ manual?: boolean }
@@ -33,7 +35,7 @@ export interface World {
   v: 1; name: string; seed: number; clock: number; nextId: number;
   money: number; earned: number; income: number; costs: number; compute: number;
   level: number; location: number; finished: boolean;
-  machines: Machine[]; cables: Cable[]; projects: Project[]; products: Product[]; helpers: Helper[];
+  machines: Machine[]; cables: Cable[]; trays: Tray[]; projects: Project[]; products: Product[]; helpers: Helper[];
   trend: { kind: Kind; genre: string; left: number };
   known: Record<string, { mix: boolean; audience: boolean }>;
   counts: { launches: Record<Kind, number>; biggest: number; best: number; updates: number; repairs: number; streak: number };
@@ -68,6 +70,8 @@ export type Command =
   | { c: 'cpoint'; x: number; z: number }
   | { c: 'cundo' } | { c: 'cdrop' }
   | { c: 'cplug'; id: number } | { c: 'cgrab'; id: number } | { c: 'ccut'; id: number }
+  | { c: 'tray'; x: number; z: number; x2: number; z2: number } | { c: 'untray'; id: number }
+  /** Moves a cable, or all of them, between the floor and the trays. */ | { c: 'over'; id?: number; on: boolean }
   | { c: 'develop'; plan: Plan }
   | { c: 'cancel'; id: number } | { c: 'update'; id: number } | { c: 'retire'; id: number }
   | { c: 'hire'; id: number; role: Role } | { c: 'fire'; id: number }

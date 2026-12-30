@@ -8,6 +8,7 @@ import { N8AOPass } from 'n8ao';
 import { DEF, FAULTS, GENRE, KINDS, PLACES, portPos, size } from '../../shared/catalog.ts';
 import { LEVELS } from '../../shared/campaign.ts';
 import { route } from '../../shared/commands.ts';
+import { dropPos, trayLength, TRAY_Y, type TrayPlan } from '../../shared/trays.ts';
 import { rackSpec, updateDue } from '../../shared/sim.ts';
 import type { Cable, Machine, Player, Vec2, World } from '../../shared/types.ts';
 import { big, cash, clock, game, held } from './game';
@@ -21,7 +22,7 @@ import { outside } from './world/sky';
 import { daylight, hour } from '../../shared/style.ts';
 import { crateArt, spotArt, targetArt } from './world/props';
 import { buildPlace, type Room } from './world/places';
-import { bake, cable, fromChunks, mesh, type Chunk, type Screen, type V3 } from './world/shapes';
+import { bake, cable, fromChunks, mesh, trayArt, type Chunk, type Screen, type V3 } from './world/shapes';
 
 interface Shown { root: THREE.Group; parts: Placed; look: string; face?: Screen; said?: string; alarm: THREE.Mesh; person?: Bot; who?: string }
 interface Walker { root: THREE.Object3D; bot?: Bot; x: number; z: number; yaw: number; target: { x: number; z: number; yaw: number; pitch: number; y?: number }; key: string; moving: number; emote?: string; until?: number; up?: number }
@@ -33,7 +34,7 @@ export class View {
   high = store.get('g2g-quality') !== 'low';
   private composer: EffectComposer; private ao: N8AOPass; private bloom: UnrealBloomPass;
   private room: Room | null = null; private place = -1; private boardAt = -9;
-  private machines = new Map<number, Shown>(); private cables = new Map<number, { root?: THREE.Group; parts?: Placed; key: string }>(); private batches = new Batches(); private walkers = new Map<string, Walker>();
+  private machines = new Map<number, Shown>(); private cables = new Map<number, { root?: THREE.Group; parts?: Placed; key: string }>(); private trays = new Map<number, Placed>(); private batches = new Batches(); private walkers = new Map<string, Walker>();
   private chunks = new Map<string, Chunk[]>(); private ghost: { root: THREE.Group; kind: string } | null = null;
   private lights: THREE.PointLight[] = []; private frame = 0; private shownWorld: World | null = null; private rev = -1;
   private props = new Map<string, { root: THREE.Object3D; x: number; z: number }>();
@@ -85,6 +86,8 @@ export class View {
     if (w.location !== this.place) {
       if (this.room) { this.scene.remove(this.room.root); this.room.root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); if (o instanceof THREE.Light) o.dispose(); }); }
       this.room = buildPlace(w.location, w.name); this.scene.add(this.room.root); this.place = w.location; this.boardAt = -9;
+      // Trays hang from the roof, so a new building needs new ones.
+      for (const t of this.trays.values()) t.remove(); this.trays.clear();
     }
     const seen = new Set<number>(); let n = 0; this.numbers.clear();
     for (const m of w.machines) {
@@ -110,6 +113,13 @@ export class View {
     for (const c of w.crates) { prop(`crate${c.id}`, c.x, c.z, () => crateArt(c.kind)); prop(`to${c.id}`, c.tx, c.tz, () => targetArt(c)); }
     if (w.crisis) for (const s of w.crisis.spots) prop(`spot${w.crisis.type}${s.id}:${s.x}:${s.z}`, s.x, s.z, () => spotArt(w.crisis!.type));
     for (const [key, q] of this.props) if (!keep.has(key)) { this.scene.remove(q.root); this.props.delete(key); }
+    const hung = new Set<number>();
+    for (const t of w.trays) {
+      hung.add(t.id); if (this.trays.has(t.id)) continue;
+      const y = TRAY_Y[w.location], art = trayArt(trayLength(t), PLACES[w.location].h - y), at = new THREE.Matrix4().makeRotationY(t.a[1] === t.b[1] ? 0 : Math.PI / 2).setPosition((t.a[0] + t.b[0]) / 2, y, (t.a[1] + t.b[1]) / 2);
+      this.trays.set(t.id, this.batches.add(bake(art), at));
+    }
+    for (const [id, t] of this.trays) if (!hung.has(id)) { t.remove(); this.trays.delete(id); }
     const have = new Set<number>();
     for (const c of w.cables) { have.add(c.id); if (c.holder === null || c.b !== null) this.lay(w, c); }
     for (const [id, c] of this.cables) if (!have.has(id)) this.unlay(id, c);
@@ -118,9 +128,10 @@ export class View {
   /** Draws one cable. A held cable follows the hand of the player who holds it. */
   private lay(w: World, c: Cable, hand?: V3, plug?: Machine) {
     const a = w.machines.find(m => m.id === c.a), b = c.b === null ? undefined : w.machines.find(m => m.id === c.b); if (!a) return;
-    const key = [a.x, a.z, a.r, b && [b.x, b.z, b.r], c.pts.join(';'), c.pb, hand?.map(v => v.toFixed(2)), plug?.id].join('|'), old = this.cables.get(c.id);
+    const key = [a.x, a.z, a.r, b && [b.x, b.z, b.r], c.pts.join(';'), c.pa, c.pb, c.over && [a.kind, w.location, c.over.join(';')], hand?.map(v => v.toFixed(2)), plug?.id].join('|'), old = this.cables.get(c.id);
     if (old?.key === key) return;
     if (old) this.unlay(c.id, old);
+    if (c.over && b) { this.cables.set(c.id, { parts: this.batches.add(bake(cable(c.kind, this.hang(w, c, a, b))), new THREE.Matrix4()), key }); return; }
     const y = { power: 0.024, coolant: 0.036, network: 0.014 }[c.kind], off = (c.id % 5 - 2) * (c.kind === 'network' ? 0.03 : 0.045), from = portPos(a, c.kind, c.pa);
     const lift = (id: number) => (id % 3) * 0.004, floor = route(w, c, hand && [hand[0], hand[2]]);
     const pts: V3[] = [[from.x, from.y, from.z], ...floor.map((q, i): V3 => { const inner = i > 0 && i < floor.length - 1; return [q[0] + (inner ? off : 0), y + lift(c.id), q[1] + (inner ? off : 0)]; })];
@@ -132,6 +143,28 @@ export class View {
     // A cable in the hand changes all the time. One that lies still joins the batches.
     if (hand) { this.scene.add(root); this.cables.set(c.id, { root, key }); } else this.cables.set(c.id, { parts: this.batches.add(bake(root), new THREE.Matrix4()), key });
   }
+
+  /** The line of a cable that goes up, over the trays and down again. Cables lie side by side in the tray. */
+  private hang(w: World, c: Cable, a: Machine, b: Machine): V3[] {
+    const p = dropPos(a, c.kind, c.pa), q = dropPos(b, c.kind, c.pb), flat = route(w, c), same = (m: number, n: number) => Math.abs(m - n) < 0.01;
+    const line = flat.filter((v, i) => !i || i === flat.length - 1 || ![0, 1].some(k => same(flat[i - 1][k], v[k]) && same(v[k], flat[i + 1][k])));
+    const off = (c.id * 5 % 9 - 4) * 0.032, y = TRAY_Y[w.location] - 0.012 + { power: 0.012, coolant: 0.03, network: 0.055 }[c.kind] + c.id % 3 * 0.004, n = line.length - 1;
+    // The corners shift sideways. The first and last piece stay straight above their machine.
+    const up = line.map(([x, z], i): V3 => { if (!i || i === n) return [x, y, z]; const keep = (k: number) => (i === 1 && same(line[0][k], line[1][k])) || (i === n - 1 && same(line[n][k], line[n - 1][k])); return [x + (keep(0) ? 0 : off), y, z + (keep(1) ? 0 : off)]; });
+    const s = portPos(a, c.kind, c.pa), e = portPos(b, c.kind, c.pb), foot = (m: Machine, o: typeof s, d: typeof p): V3[] => (m.slots ? [[d.x, d.y, d.z]] : [[o.x, o.y, o.z], [d.via[0], d.y, d.via[1]], [d.x, d.y, d.z]]);
+    return [...foot(a, s, p), ...up, ...foot(b, e, q).reverse()];
+  }
+
+  private plan: THREE.Group | null = null;
+  /** Shows where a new tray will hang, with its shadow on the floor to aim by. */
+  showTray(t: Pick<TrayPlan, 'a' | 'b'> | null, ok = true) {
+    if (!t) { if (this.plan) this.plan.visible = false; return; }
+    if (!this.plan) { this.plan = new THREE.Group(); for (const h of [0.07, 0.01]) this.plan.add(new THREE.Mesh(new THREE.BoxGeometry(1, h, 0.34), this.tint.ok)); this.plan.add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 1, 0.02), this.tint.ok)); this.scene.add(this.plan); }
+    const y = TRAY_Y[Math.max(0, this.place)], [up, floor, rod] = this.plan.children as THREE.Mesh[], len = trayLength(t) + 0.32, along = t.a[1] === t.b[1];
+    this.plan.visible = true; for (const o of [up, floor]) { o.scale.x = len; o.rotation.y = along ? 0 : Math.PI / 2; o.position.set((t.a[0] + t.b[0]) / 2, o === up ? y : 0.02, (t.a[1] + t.b[1]) / 2); }
+    rod.scale.y = y; rod.position.set(t.b[0], y / 2, t.b[1]); for (const o of [up, floor, rod]) o.material = ok ? this.tint.ok : this.tint.no;
+  }
+  outlineTray(t: Pick<TrayPlan, 'a' | 'b'>) { const flat = t.a[1] === t.b[1], l = trayLength(t) + 0.34; this.outline.visible = true; this.outline.scale.set(flat ? l : 0.36, 0.1, flat ? 0.36 : l); this.outline.position.set((t.a[0] + t.b[0]) / 2, TRAY_Y[Math.max(0, this.place)], (t.a[1] + t.b[1]) / 2); }
 
   /** The end of a loose cable, so that a friend can pick it up. */
   static looseEnd(c: Cable): Vec2 | null { return c.b === null && !c.holder ? c.pts.at(-1) ?? null : null; }

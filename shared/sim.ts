@@ -22,7 +22,7 @@ export function random(w: World) {
 export function newWorld(name: string, seed = 1): World {
   return {
     v: 1, name, seed, clock: 0, nextId: 1, money: 5500, earned: 0, income: 0, costs: 0, compute: 0, level: 1, location: 0, finished: false,
-    machines: [], cables: [], projects: [], products: [], helpers: [],
+    machines: [], cables: [], trays: [], projects: [], products: [], helpers: [],
     trend: { kind: 'game', genre: 'farm', left: 420 }, known: {},
     counts: { launches: { app: 0, game: 0, saas: 0 }, biggest: -1, best: 0, updates: 0, repairs: 0, streak: 0 },
     coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, swarm: newSwarm(), nextFault: 60,

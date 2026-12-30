@@ -1,4 +1,5 @@
 import { store } from '../net';
+import { TRAY } from '../../../shared/trays.ts';
 import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWork, MODES, nextUp, PART, PART_TYPE_NAME, PARTS, PLACES, PRICES, productSlots, projectSlots, RATE, ROLES, SCOPES } from '../../../shared/catalog.ts';
 import { MIND, PER_PLANE, PLANES, ROCKETS, SAT, SWARM } from '../../../shared/orbit.ts';
 import { planUpgrades } from '../../../shared/upgrade.ts';
@@ -9,7 +10,7 @@ import { COPIED, dealGoal, dealText, rank, RIVALS, VIRAL } from '../../../shared
 import { AWARDS, AWARD_IDEAS } from '../../../shared/awards.ts';
 import { growAt, nextNeed, promised, regularPay, REGULAR_LEVEL, regularSlots, rentedNow, served, TERMS } from '../../../shared/regulars.ts';
 import { costOf, names, partCost, saleValue, upgradeCost } from '../../../shared/commands.ts';
-import { knows, PERKS, perkChoice, TOPICS } from '../../../shared/research.ts';
+import { fx, knows, PERKS, perkChoice, TOPICS } from '../../../shared/research.ts';
 import { productName } from '../../../shared/names.ts';
 import { projectSpeed, rackSpec, updateDue } from '../../../shared/sim.ts';
 import type { CrewStat, Regular, Kind, Machine, Plan, Product, World } from '../../../shared/types.ts';
@@ -49,8 +50,15 @@ export function shop(w: World) {
     return `<div class="item ${lock ? 'lock' : ''}"><strong>${d.name}</strong><span>${d.about}</span><footer><span class="${poor && !lock ? 'err' : 'cash'}">${cash(price)}</span>${lock ? `<small>Level ${d.level}</small>` : act('place', 'Place', d.id, 'main', poor)}</footer></div>`;
   }, list = DEFS.filter(d => d.group === choice.shop && d.level <= w.level + 3), heads: Record<string, string> = { source: 'Supply', mix: 'Combiners: many lines into one', hub: 'Splitters: one line into many' };
   const part = (k?: string) => { const some = list.filter(d => (k ? d.role === k : !heads[d.role])); return some.length ? `<section>${k ? `<h3>${heads[k]}</h3>` : ''}<div class="grid">${some.map(card).join('')}</div></section>` : ''; };
+  if (choice.shop === 'Trays') return trays(w, groups);
   const items = list.some(d => d.role === 'source') ? `${part('source')}<div class="cols wide">${part('mix')}${part('hub')}</div>${part()}` : [undefined, ...Object.keys(heads)].map(part).join('');
-  return `<div class="card sheet">${head('Shop', w)}<div class="tabs">${groups.map(g => act('shop', g, g, g === choice.shop ? 'on' : '')).join('')}</div><main>${items}</main></div>`;
+  return `<div class="card sheet">${head('Shop', w)}${shopTabs(groups)}<main>${items}</main></div>`;
+}
+const shopTabs = (groups: string[]) => `<div class="tabs">${[...groups, 'Trays'].map(g => act('shop', g, g, g === choice.shop ? 'on' : '')).join('')}</div>`;
+/** Cable trays are drawn in the world, so the shop only starts that and moves all cables at once. */
+function trays(w: World, groups: string[]) {
+  const lock = w.level < TRAY.level, up = w.cables.filter(c => c.over).length, down = w.cables.filter(c => c.b !== null && !c.over).length;
+  return `<div class="card sheet">${head('Shop', w)}${shopTabs(groups)}<main><div class="grid"><div class="item ${lock ? 'lock' : ''}"><strong>Cable tray</strong><span>Hangs from the ceiling. New cables run over it by themselves when it passes within ${TRAY.side} meters of both machines, and they reach half as far again.</span><footer><span class="cash">${cash(TRAY.price * fx(w, 'penny', 0.92))} a meter</span>${lock ? `<small>Level ${TRAY.level}</small>` : act('tray', 'Build', '', 'main')}</footer></div></div>${w.trays.length ? `<div class="row" style="margin-top:12px"><div><strong>Cables over the trays</strong> <small>${up} up there, ${down} on the floor. Moving them is free and they stay connected.</small></div>${send({ c: 'over', on: true }, 'Move all up', '', !down)}${send({ c: 'over', on: false }, 'Move all down', '', !up)}</div>` : ''}</main></div>`;
 }
 
 const need: Record<string, string> = { 'No power': 'Run a power cable (C) to a generator or power strip.', 'No cooling': 'Run a coolant hose (C) to a chiller or manifold.', 'No network': 'Run a network cable (C) to a modem or switch.', 'Low power': 'The generators give less than the racks use. Add one and join them with a combiner, or the fuse will blow.', 'Too hot': 'The chillers cool less than the racks heat. Add one and join them with a combiner.', 'Slow network': 'The modem serves more racks than it can handle. Add one.' };
