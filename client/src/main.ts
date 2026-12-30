@@ -16,6 +16,7 @@ import { play, setHum, setVolume, wake } from './sound';
 import { prefs, RANGES, setPref, type Prefs } from './prefs';
 import { keys, settings } from './ui/settings';
 import { advise, type Advice } from '../../shared/advice.ts';
+import { fit, refit } from './ui/fit';
 import { morph } from './ui/morph';
 import { board, choice, dealBar, newLogo, orbit, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { logo } from './ui/logo';
@@ -36,11 +37,12 @@ function draw(force = false) {
   const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'orbit' ? orbit(w) : open.name === 'wardrobe' ? wardrobe(w) : open.name === 'product' ? storePage(w, open.id) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
   if (!html) { ui.close(); return; }
   if (html === shown) return;
-  morph(p, shown = html);
+  morph(p, shown = html); fit(p, open.id);
 }
+addEventListener('resize', () => { if (open && game.world) fit($('panel'), open.id); });
 const orbitMode = (on: boolean) => { view.showOrbit(on); document.body.classList.toggle('orbit', on); };
 const ui: Ui = {
-  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
+  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; refit(); open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
   close() { if (!open) return; open = null; orbitMode(false); shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
   isOpen: () => !!open || !$('chatform').hidden || !$('start').hidden,
   chat() { controls.keys.clear(); controls.unlock(); $('chatform').hidden = false; $('chattext').focus(); },
