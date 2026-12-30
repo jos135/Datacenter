@@ -117,6 +117,8 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
   for (const [k, id] of [['power', 'gen1'], ['coolant', 'cool1'], ['network', 'net1']] as const) { const m = put(id)!; void m; connect(w.machines[0], k); }
   while (!win && w.clock < maxHours * 3600) {
     for (const m of w.machines.filter(q => q.fault)) { wait(6); me.x = m.x; me.z = m.z; while (m.fault) if (!act({ c: 'repair', id: m.id }, 1.4)) break; }
+    for (const d of w.deals) if (!d.on && d.type !== 'rent') act({ c: 'accept', id: d.id }, 2);
+    for (const s of [...w.crisis?.spots ?? []]) { wait(5); me.x = s.x; me.z = s.z; while (w.crisis?.spots.some(q => q.id === s.id)) if (!act({ c: 'fix', id: s.id }, 1)) break; }
     products();
     if (w.level >= 4 && w.location < 3 && PLACES[w.location + 1].level <= w.level) act({ c: 'expand' }, 5);
     const team = w.machines.filter(m => m.worker), want = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6][w.level] ?? 6;

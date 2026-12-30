@@ -1,6 +1,7 @@
 import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWork, MODES, PART, PART_TYPE_NAME, PARTS, PLACES, PRICES, productSlots, projectSlots, RATE, ROLES, SCOPES } from '../../../shared/catalog.ts';
 import { LEVELS } from '../../../shared/campaign.ts';
 import { spiritBoost } from '../../../shared/crew.ts';
+import { COPIED, dealGoal, dealText, rank, RIVALS, VIRAL } from '../../../shared/market.ts';
 import { names, saleValue } from '../../../shared/commands.ts';
 import { productName } from '../../../shared/names.ts';
 import { projectSpeed, rackSpec, updateDue } from '../../../shared/sim.ts';
@@ -72,10 +73,10 @@ function rackPanel(w: World, m: Machine, foot: string) {
 
 export const goalList = (w: World) => LEVELS[w.level - 1].goals.map(g => { const v = Math.min(g.target, g.value(w)), done = v >= g.target, f = (n: number) => (g.money ? cash(n) : big(Math.floor(n))); return `<div class="goal ${done ? 'done' : ''}"><span>${done ? 'Done' : g.target > 1 ? `${f(v)} / ${f(g.target)}` : ''}</span>${g.text}${done ? '' : `<small>${g.hint}</small>${g.target > 1 ? bar(v / g.target) : ''}`}</div>`; }).join('');
 
-const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', 8], ['core', 'Gigawatt Core', 12]];
+const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['market', 'Market', 2], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', 8], ['core', 'Gigawatt Core', 12]];
 export function board(w: World) {
   if (!tabs.some(t => t[0] === choice.tab && t[2] <= w.level)) choice.tab = 'goals';
-  const body = { goals, products, racks, team, places, business, ai, core }[choice.tab]!(w);
+  const body = { goals, products, racks, market, team, places, business, ai, core }[choice.tab]!(w);
   return `<div class="card sheet">${head('Mission Board', w)}<div class="tabs">${tabs.filter(t => t[2] <= w.level).map(t => act('tab', t[1], t[0], t[0] === choice.tab ? 'on' : '')).join('')}</div><main>${body}</main></div>`;
 }
 function goals(w: World) {
@@ -90,7 +91,7 @@ function products(w: World) {
   const share = pool / Math.max(1, w.projects.length + 1), news = w.projects.filter(q => q.type === 'new').length, full = w.projects.length >= projectSlots(w.level), many = w.products.length + news >= productSlots(w.level);
   const pickers = (label: string, list: string[], field: string, now: number) => `<h3>${label}</h3><div class="pick">${list.map((t, i) => act('plan', t, { [field]: i }, i === now ? 'on' : '')).join('')}</div>`;
   const dev = w.projects.map(q => `<div class="row"><div><strong>${esc(q.name)}</strong> <small>${q.type === 'update' ? 'Update' : q.type === 'core' ? 'Core stage' : `${KINDS[q.kind].name}, ${GENRE[q.genre].name}`}</small>${bar(q.done / q.work)}</div>${q.type === 'core' ? '' : act('cancel', choice.cancel === q.id ? 'Really stop' : 'Stop', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
-  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row"><div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small><div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`; }).join('');
+  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row"><div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small>${q.viral ? `<b class="chip hot">Viral: ${VIRAL}x for ${clock(q.viral)}</b>` : ''}${q.copy ? `<b class="chip bad">Copied by ${RIVALS[q.copy.by].name}: ${Math.round((1 - COPIED) * 100)}% less. Update it!</b>` : ''}<div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`; }).join('');
   return `<div class="two"><section><h2>Plan a product</h2>
   <p class="note">Trend: <b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
   <div class="pick">${(Object.keys(KINDS) as Kind[]).map(q => act('kind', KINDS[q].name, q, q === p.kind ? 'on' : '')).join('')}</div>
@@ -121,6 +122,19 @@ function team(w: World) {
   return `<h2>Team spirit</h2><p style="margin:4px 0 10px">Everything you do together raises it. It fades slowly. Development now goes ${Math.round((spiritBoost(w) - 1) * 100)}% faster.</p>${bar(w.spirit / 100, 'var(--pink)')}
   <div class="grid" style="margin:14px 0 20px">${[['Carry a crate together', 'Order a rack or big machine with T for 15% off.'], ['Repair together', 'Both hold E on the same machine.'], ['Finish a friend\'s cable', 'Put a cable down with X, a friend picks it up with C.'], ['Solve a small crisis', 'Split up. Nothing breaks if you are too late.'], ['High five', 'Press H next to a friend.']].map(([a, b]) => `<div class="item"><strong>${a}</strong><span>${b}</span></div>`).join('')}</div>
   <h2>Who did what</h2>${list.map(s => `<div class="row"><div><strong>${esc(s.name)}</strong> <small>${title(s)}</small></div><small>${s.cables} cables</small><small>${s.repairs} repairs</small><small>${s.carried} crates</small><small>${s.crises} crisis jobs</small><small>${s.helped} times together</small></div>`).join('') || '<p>Lay a cable or repair something to appear here.</p>'}`;
+}
+export const dealBar = (d: World['deals'][number]) => bar(Math.min(1, d.done / dealGoal(d)), 'var(--green)');
+function market(w: World) {
+  const offers = w.deals.filter(d => !d.on), jobs = w.deals.filter(d => d.on), busy = jobs.length >= 2, me = rank(w);
+  const all = [...w.rivals.map((r, i) => ({ name: RIVALS[i].name, about: RIVALS[i].about, income: r.income, us: false })), { name: esc(w.name), about: 'That is you.', income: w.income, us: true }].sort((a, b) => b.income - a.income);
+  return `<div class="two"><section><h2>Big customers</h2><small>Say yes to at most two jobs at once. If you are too late, it costs nothing.</small><div style="margin-top:8px">
+  ${jobs.map(d => `<div class="row"><div><strong>${esc(d.client)}</strong> <small>${dealText(d)}</small>${dealBar(d)}</div><span class="num">${cash(d.reward)}</span><small>${clock(d.left)}</small></div>`).join('')}
+  ${offers.map(d => `<div class="row"><div><strong>${esc(d.client)}</strong> <small>${dealText(d)}. The offer ends in ${clock(d.left)}.</small></div><span class="num">${cash(d.reward)}</span>${send({ c: 'accept', id: d.id }, 'Accept', 'main', busy)}${send({ c: 'refuse', id: d.id }, 'No thanks')}</div>`).join('')}
+  ${w.deals.length ? '' : '<p>Nobody is asking right now. New customers come by themselves.</p>'}</div>
+  <h2 style="margin-top:18px">Trend</h2><p class="note"><b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
+  ${w.heat ? `<p class="note">${w.heat.wait > 0 ? `Heat wave in ${clock(w.heat.wait)}` : `Heat wave, ${clock(w.heat.left)} left`}. Chillers cool 20% less.</p>` : ''}</section>
+  <section><h2>You are number ${me}</h2><div style="margin-top:8px">${all.map((q, i) => `<div class="row ${q.us ? 'us' : ''}"><b class="ring" style="width:26px;height:26px;border-width:2px;font-size:13px">${i + 1}</b><div><strong>${q.name}</strong><br><small>${q.about}</small></div><span class="num">${cash(q.income)}/min</span></div>`).join('')}</div>
+  <h2 style="margin-top:18px">News</h2>${w.news.map(n => `<p class="news"><small>${clock(Math.max(0, w.clock - n.at))} ago</small> ${esc(n.text)}</p>`).join('') || '<p>It is quiet today.</p>'}</section></div>`;
 }
 function places(w: World) {
   return `<p style="margin-bottom:12px">Everything moves along and stays exactly where it is: racks, cables, products, staff and money. You only get more room.</p><div class="grid">${PLACES.map((p, i) => `<div class="item ${i > w.location + 1 ? 'lock' : ''}"><strong>${p.name}</strong><span>${p.w} by ${p.d} meters</span><footer>${i < w.location ? '<small>Outgrown</small>' : i === w.location ? '<small>You are here</small>' : `<span class="cash">${cash(p.price)}</span>${p.level > w.level ? `<small>Level ${p.level}</small>` : i === w.location + 1 ? send({ c: 'expand' }, 'Move in', 'main', w.money < p.price) : ''}`}</footer></div>`).join('')}</div>`;

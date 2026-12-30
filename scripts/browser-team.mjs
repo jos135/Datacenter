@@ -16,4 +16,10 @@ for (const [i, s] of (await world(a)).crisis.spots.entries()) { const p = [a, b]
 await until(b, () => !window.g2g.game.world.crisis && document.querySelector('#crisis').hidden); assert.ok((await world(b)).crew.every(s => s.crises > 0)); step('a crisis was solved together');
 await look(a, 0, 0.5, 1, 1, 0.5); await look(b, 1, 0.5, 0, 1, 0.5); const spirit = (await world(a)).spirit; await a.keyboard.press('h'); await until(b, s => window.g2g.game.world.spirit > s, spirit); step('high five');
 await a.keyboard.press('Tab'); await a.click('[data-do=tab][data-a=team]'); await a.waitForSelector('text=Strong arm, text=Best friend').catch(() => a.waitForSelector('text=Who did what')); await a.screenshot({ path: 'shots/team.png' }); step('the Team tab shows who did what');
+await a.keyboard.press('Escape');
+// A customer, a viral hit and a copycat.
+Object.assign(room.world, { level: 5, crisis: null, nextSurprise: 999, nextCrisis: 999, deals: [{ id: 7001, client: 'Pickle Airlines', type: 'update', target: 1, reward: 1234, left: 90, done: 0, on: false }], products: [['Cloudy Buddy', { viral: 60 }], ['Puddle Radar', { copy: { by: 2, left: 90 } }]].map(([name, x], i) => ({ id: 7100 + i, kind: 'app', genre: 'weather', audience: 1, price: 1, scope: 0, mix: [4, 5, 1], name, score: 88, review: 'Nice.', peak: 900, age: 60, version: 1, income: 0, ...x })) });
+await until(a, () => window.g2g.game.world.level === 5); await a.keyboard.press('Tab'); await a.click('[data-do=tab][data-a=market]'); await a.click('button:has-text("Accept")'); await until(b, () => document.querySelector('#goals').textContent.includes('Pickle Airlines')); await a.screenshot({ path: 'shots/market.png' });
+assert.match(await b.textContent('#work'), /Viral.*Copied, update!/s); const shown = await a.textContent('#panel'); assert.match(shown, /You are number/); step('customer accepted, viral and copied products are shown');
+startCrisis(room.world, 'hack', 2, () => {}); await until(b, () => window.g2g.game.world.crisis); const s = (await world(b)).crisis.spots[0]; await look(b, s.x - 1.1, s.z + 0.9, s.x, 0.7, s.z); await b.screenshot({ path: 'shots/hack.png' });
 await finish();

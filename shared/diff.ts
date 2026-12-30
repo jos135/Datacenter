@@ -1,6 +1,6 @@
 import type { World } from './types.ts';
 
-const LISTS = ['machines', 'cables', 'projects', 'products', 'helpers', 'crates'] as const;
+const LISTS = ['machines', 'cables', 'projects', 'products', 'helpers', 'crates', 'deals'] as const;
 type ListKey = (typeof LISTS)[number];
 /** Only what changed since the last message. Lists are compared item by item. */
 export interface Patch { set?: Partial<World>; lists?: Partial<Record<ListKey, { put?: { id: number }[]; del?: number[] }>> }

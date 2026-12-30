@@ -29,6 +29,9 @@ export function spotArt(type: string) {
   if (type === 'flood') {
     for (const [x, z, r] of [[0, 0, 0.42], [0.34, 0.18, 0.24], [-0.3, 0.22, 0.2], [0.1, -0.34, 0.22]]) { const p = mesh(new THREE.CircleGeometry(r, 24), water, [x, 0.01 + r * 0.004, z], false); p.rotation.x = -Math.PI / 2; g.add(p); }
     g.add(cyl(0.13, 0.26, M.yellow, [0.05, 0.13, 0.05], 0.16));
+  } else if (type === 'hack') {
+    g.add(box(0.6, 0.04, 0.45, std('#8a5e36', 0.8), [0, 0.7, 0]), box(0.42, 0.025, 0.3, M.dark, [0, 0.735, 0.02])); for (const x of [-1, 1]) for (const z of [-1, 1]) g.add(box(0.04, 0.7, 0.04, M.steel, [x * 0.26, 0.35, z * 0.18]));
+    const lid = box(0.42, 0.28, 0.02, M.dark, [0, 0.88, -0.14]), eye = decal(0.36, 0.2, '>:)', '#58ff9a'); lid.rotation.x = eye.rotation.x = -0.2; eye.position.set(0, 0.88, -0.126); g.add(lid, eye, box(0.36, 0.01, 0.2, M.green, [0, 0.75, 0.02]));
   } else {
     const net = type === 'jam';
     g.add(cyl(0.05, 0.9, M.steel, [0, 0.45, 0]), box(0.36, 0.04, 0.3, M.dark, [0, 0.02, 0]), box(0.44, 0.52, 0.18, net ? M.white : M.yellow, [0, 1.05, 0], 0.03), box(0.32, 0.34, 0.03, M.dark, [0, 1.07, 0.095]));

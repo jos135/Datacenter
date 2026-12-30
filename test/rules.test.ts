@@ -6,6 +6,7 @@ import { apply, placeProblem, Refused } from '../shared/commands.ts';
 import { applyPatch, Differ } from '../shared/diff.ts';
 import { productName } from '../shared/names.ts';
 import { CRISIS_SLOWDOWN, startCrisis } from '../shared/crew.ts';
+import { COPIED, onLaunch, onUpdate, rank, tickMarket, VIRAL } from '../shared/market.ts';
 import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 import { autoplay } from '../scripts/autoplay.ts';
@@ -66,6 +67,19 @@ test('a crisis is mild: a small slowdown, nothing breaks, and solving it togethe
   run(g.w, 125); assert.equal(g.w.crisis, null); assert.equal(g.w.compute, full); assert.equal(JSON.stringify([g.w.cables, g.w.products, g.w.machines.map(m => [m.kind, m.x, m.fault])]), before);
   const solve = (names: string[]) => { const m = g.w.money; startCrisis(g.w, 'flood', 1, quiet); for (const [i, s] of [...g.w.crisis!.spots].entries()) { const p = { ...player(names[i % names.length]), x: s.x, z: s.z }; for (let k = 0; k < 2; k++) apply(g.w, p, { c: 'fix', id: s.id }, quiet); } assert.equal(g.w.crisis, null); return g.w.money - m; };
   assert.ok(solve(['Ann', 'Bob']) > solve(['Ann']) * 1.4);
+});
+
+test('customers pay for a job, and a missed job costs nothing', () => {
+  const w = newWorld('T', 3), me = player(), deal = { id: 5, client: 'X', type: 'launch' as const, target: 70, kind: 'app' as const, reward: 900, left: 100, done: 0, on: false };
+  const p = { id: 9, kind: 'app' as const, genre: 'weather', audience: 1, price: 1, scope: 0, mix: [4, 5, 1] as [number, number, number], name: 'X', score: 80, review: '', peak: 100, age: 0, version: 1, income: 0 };
+  w.deals.push({ ...deal }); onLaunch(w, p, quiet); assert.equal(w.money, 5500); apply(w, me, { c: 'accept', id: 5 }, quiet); onLaunch(w, { ...p, score: 60 }, quiet); assert.equal(w.deals.length, 1); onLaunch(w, p, quiet); assert.equal(w.money, 6400); assert.equal(w.deals.length, 0);
+  w.deals.push({ ...deal, on: true, left: 1 }); tickMarket(w, 2, 0, quiet); assert.equal(w.deals.length, 0); assert.equal(w.money, 6400);
+});
+test('viral products earn more, and an update beats a copycat', () => {
+  const w = newWorld('T', 3); w.products.push({ id: 9, kind: 'app', genre: 'weather', audience: 1, price: 1, scope: 0, mix: [4, 5, 1], name: 'X', score: 80, review: '', peak: 100, age: 0, version: 1, income: 0 });
+  const p = w.products[0]; tick(w, 0.25, quiet); const base = p.income; p.viral = 5; tick(w, 0.25, quiet); assert.ok(Math.abs(p.income / base - VIRAL) < 0.01); run(w, 6); assert.equal(p.viral, undefined);
+  p.copy = { by: 0, left: 99 }; tick(w, 0.25, quiet); assert.ok(p.income / base < COPIED + 0.01); onUpdate(w, p, quiet); assert.equal(p.copy, undefined); assert.ok(p.peak > 100);
+  assert.ok(rank(w) >= 1 && rank(w) <= 4);
 });
 
 test('moving to every bigger location keeps all progress in place', () => {

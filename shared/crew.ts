@@ -4,10 +4,11 @@ import { random, type Emit } from './sim.ts';
 import type { Crate, CrewStat, Machine, Player, World } from './types.ts';
 
 /** Crises stay mild: racks slow down a little, nothing breaks and nothing is lost when time runs out. */
-export const CRISES: Record<string, { name: string; about: string; spot: string; steps: string[]; hits: 'p' | 'c' | 'n' }> = {
+export const CRISES: Record<string, { name: string; about: string; spot: string; steps: string[]; hits: 'p' | 'c' | 'n' | 'money'; level?: number }> = {
   blackout: { name: 'Power dip', about: 'Racks run a little slower until the breakers are back on.', spot: 'Tripped breaker', steps: ['Open the box', 'Flip the breaker'], hits: 'p' },
   flood: { name: 'Leaking roof', about: 'Cooling is a little weaker until the puddles are gone.', spot: 'Puddle', steps: ['Put down a towel', 'Mop it up'], hits: 'c' },
   jam: { name: 'Network jam', about: 'The network is a little slower until the relays are reset.', spot: 'Jammed relay', steps: ['Hold the reset button', 'Wait for green'], hits: 'n' },
+  hack: { name: 'Hackers', about: 'Customers are a little nervous. Income is lower until every strange laptop is unplugged.', spot: 'Strange laptop', steps: ['Pull the plug', 'Close the lid'], hits: 'money', level: 5 },
 };
 export const CRISIS_SLOWDOWN = 0.8;
 export const CRISIS_SECONDS = 120;
@@ -110,6 +111,6 @@ export function tickCrew(w: World, dt: number, players: Player[], emit: Emit) {
     if (w.crisis.left <= 0) { emit({ type: 'toast', text: `The ${CRISES[w.crisis.type].name.toLowerCase()} is over. Everything runs normally again.` }); w.crisis = null; }
   } else if (w.level >= 3 && w.machines.some(m => m.s?.on && m.slots) && (w.nextCrisis -= dt) <= 0) {
     w.nextCrisis = 420 + random(w) * 300;
-    const types = Object.keys(CRISES); startCrisis(w, types[Math.floor(random(w) * types.length)], players.length, emit);
+    const types = Object.keys(CRISES).filter(t => w.level >= (CRISES[t].level ?? 1)); startCrisis(w, types[Math.floor(random(w) * types.length)], players.length, emit);
   }
 }

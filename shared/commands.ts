@@ -1,6 +1,7 @@
 import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
 import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
+import { acceptDeal } from './market.ts';
 import { random, repairStep, type Emit } from './sim.ts';
 import type { Cable, CableKind, Command, Machine, Player, Vec2, World } from './types.ts';
 
@@ -90,6 +91,8 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       return;
     }
     case 'crateBack': { const q = w.crates.find(x => x.id === c.id) ?? no('That crate is gone.'); w.crates = w.crates.filter(x => x !== q); w.money += q.price; emit({ type: 'toast', text: `Sent back for ${money(q.price)}.`, sound: 'cash' }); return; }
+    case 'accept': { const why = acceptDeal(w, c.id); if (why) no(why); emit({ type: 'toast', text: '', sound: 'cash' }); return; }
+    case 'refuse': w.deals = w.deals.filter(q => q.id !== c.id); return;
     case 'fix': { const why = fixSpot(w, me, int(c.id, 1, 99), emit); if (why) no(why); return; }
     case 'five': {
       const near = players.filter(p => p.id !== me.id).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
@@ -198,7 +201,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       const t = w.products.find(q => q.id === c.id) ?? no('That product is gone.');
       if (w.projects.some(q => q.target === t.id)) no('An update is already in development.');
       if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
-      const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, ...plan } = t;
+      const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, viral: _w, copy: _c, ...plan } = t;
       w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35, done: 0, type: 'update', target: t.id, hot: false });
       return;
     }

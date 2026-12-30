@@ -3,6 +3,7 @@ import { DEF, GENRES, PLACES } from '../../shared/catalog.ts';
 import { LEVELS } from '../../shared/campaign.ts';
 import { apply } from '../../shared/commands.ts';
 import { CRISES, spiritBoost } from '../../shared/crew.ts';
+import { dealText } from '../../shared/market.ts';
 import { applyPatch } from '../../shared/diff.ts';
 import { newWorld, tick } from '../../shared/sim.ts';
 import type { ToClient } from '../../shared/room.ts';
@@ -12,7 +13,7 @@ import { big, cash, clock, cmd, esc, game, me } from './game';
 import { hasServer, Online, playSolo, soloSave, store, type Company, type Handlers, type Look } from './net';
 import { muted, play, setHum, setMuted, wake } from './sound';
 import { morph } from './ui/morph';
-import { board, choice, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
+import { board, choice, dealBar, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { View } from './view';
 import { FACES } from './world/bot';
 
@@ -152,10 +153,10 @@ function tags() {
 const html = (id: string, text: string) => { const el = $(id); if (el.dataset.h !== text) { el.dataset.h = text; morph(el, text); } };
 function hud() {
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
-  html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}`);
-  html('stats', `<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
-  const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => b.age - a.age).slice(0, 4);
-  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''}"><span>${u.text}</span><b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
+  html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}${w.deals.filter(d => d.on).map(d => `<div class="goal deal"><span>${clock(d.left)}</span>${esc(d.client)}<small>${dealText(d)}</small>${dealBar(d)}</div>`).join('')}${w.deals.some(d => !d.on) ? '<div class="goal deal"><small>A big customer is waiting on the Market tab.</small></div>' : ''}`);
+  html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
+  const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => Number(!!(b.viral || b.copy)) - Number(!!(a.viral || a.copy)) || b.age - a.age).slice(0, 4);
+  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''} ${p.viral ? 'viral' : p.copy ? 'copied' : ''}"><span>${p.viral ? `Viral ${clock(p.viral)}` : p.copy ? 'Copied, update!' : u.text}</span><b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
   const cr = w.crisis; $('crisis').hidden = !cr;
   if (cr) html('crisis', `<span>${clock(cr.left)}</span><strong>${CRISES[cr.type].name}</strong><p>${CRISES[cr.type].about}</p><div class="bar"><i style="width:${(1 - cr.spots.length / cr.total) * 100}%;background:var(--green)"></i></div><small>${cr.total - cr.spots.length} of ${cr.total} fixed. Hold E at each one${game.players.length > 1 ? ', and split up for a team bonus' : ''}.</small>`);
   setHum(w.machines.filter(m => m.s?.on).length);
