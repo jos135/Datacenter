@@ -44,8 +44,9 @@ export function shop(w: World) {
     const lock = d.level > w.level, price = costOf(w, d.id), poor = w.money < price;
     return `<div class="item ${lock ? 'lock' : ''}"><strong>${d.name}</strong><span>${d.about}</span><footer><span class="${poor && !lock ? 'err' : 'cash'}">${cash(price)}</span>${lock ? `<small>Level ${d.level}</small>` : act('place', 'Place', d.id, 'main', poor)}</footer></div>`;
   }, list = DEFS.filter(d => d.group === choice.shop && d.level <= w.level + 3), heads: Record<string, string> = { source: 'Supply', mix: 'Combiners: many lines into one', hub: 'Splitters: one line into many' };
-  const items = [undefined, ...Object.keys(heads)].map(k => { const part = list.filter(d => (k ? d.role === k : !heads[d.role])); return part.length ? `${k ? `<h3>${heads[k]}</h3>` : ''}<div class="grid">${part.map(card).join('')}</div>` : ''; }).join('');
-  return `<div class="card sheet slim">${head('Shop', w)}<div class="tabs">${groups.map(g => act('shop', g, g, g === choice.shop ? 'on' : '')).join('')}</div><main>${items}</main></div>`;
+  const part = (k?: string) => { const some = list.filter(d => (k ? d.role === k : !heads[d.role])); return some.length ? `<section>${k ? `<h3>${heads[k]}</h3>` : ''}<div class="grid">${some.map(card).join('')}</div></section>` : ''; };
+  const items = list.some(d => d.role === 'source') ? `${part('source')}<div class="cols wide">${part('mix')}${part('hub')}</div>${part()}` : [undefined, ...Object.keys(heads)].map(part).join('');
+  return `<div class="card sheet">${head('Shop', w)}<div class="tabs">${groups.map(g => act('shop', g, g, g === choice.shop ? 'on' : '')).join('')}</div><main>${items}</main></div>`;
 }
 
 const need: Record<string, string> = { 'No power': 'Run a power cable (C) to a generator or power strip.', 'No cooling': 'Run a coolant hose (C) to a chiller or manifold.', 'No network': 'Run a network cable (C) to a modem or switch.', 'Low power': 'The generators give less than the racks use. Add one and join them with a combiner, or the fuse will blow.', 'Too hot': 'The chillers cool less than the racks heat. Add one and join them with a combiner.', 'Slow network': 'The modem serves more racks than it can handle. Add one.' };
@@ -78,7 +79,7 @@ function rackPanel(w: World, m: Machine, foot: string, frame: string) {
   }).join('');
   const bays = m.slots!.map((s, i) => `<button data-do="bay" data-a="${i}" class="${i === slot ? 'on' : ''}" style="display:flex;justify-content:space-between;gap:8px;width:100%;margin-bottom:5px;text-align:left"><span>${PART_TYPE_NAME[BAYS[i]]}</span><small>${s ? PART[s].name : 'Empty'}</small></button>`).join('');
   const modes = MODES.filter(q => q.level <= w.level);
-  return `<div class="card sheet fit">${head(`Rack ${String(n).padStart(2, '0')}`, w)}<main>
+  return `<div class="card sheet">${head(`Rack ${String(n).padStart(2, '0')}`, w)}<main>
   <div class="facts">${fact('Output', `${big(m.s?.out ?? 0)} cu`, `of ${big(spec.out)} possible`)}${fact('Uses', `${(spec.watts / 1000).toFixed(1)} kW`)}${fact('Status', m.fault ? 'Broken' : state || 'Running')}</div>
   ${m.fault ? `<p class="note">${FAULTS[m.fault.type].name}. Close this and hold E to repair it.</p>` : spec.missing ? `<p class="note">This rack still needs ${spec.missing}.</p>` : state ? `<p class="note">${need[state] ?? state}</p>` : ''}
   <div class="cols"><section><h3>Bays</h3>${bays}${send({ c: 'fill', id: m.id }, 'Fill empty bays for me', 'main', m.slots!.every(Boolean))}</section>
@@ -108,13 +109,13 @@ function products(w: World) {
   const pickers = (label: string, list: string[], field: string, now: number) => `<h3>${label}</h3><div class="pick">${list.map((t, i) => act('plan', t, { [field]: i }, i === now ? 'on' : '')).join('')}</div>`;
   const dev = w.projects.map(q => `<div class="row">${['core', 'sat', 'mind'].includes(q.type) ? '' : logo(q.genre, q.logo, 36)}<div><strong>${esc(q.name)}</strong> <small>${q.type === 'update' ? 'Update' : q.type === 'core' ? 'Core stage' : q.type === 'sat' || q.type === 'mind' ? 'Satellites' : `${KINDS[q.kind].name}, ${GENRE[q.genre].name}`}</small>${bar(q.done / q.work)}</div>${q.type === 'core' ? '' : act('cancel', choice.cancel === q.id ? 'Really stop' : 'Stop', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
   const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row live">${act('open', logo(q.genre, q.logo), `product:${q.id}`, 'plain')}<div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small>${q.viral ? `<b class="chip hot">Viral: ${VIRAL}x for ${clock(q.viral)}</b>` : ''}${q.copy ? `<b class="chip bad">Copied by ${RIVALS[q.copy.by].name}: ${Math.round((1 - COPIED) * 100)}% less. Update it!</b>` : ''}</div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}<div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div>`; }).join('');
-  return `<div class="two"><section><h2>Plan a product</h2>
+  return `<div class="cols plan"><section><h2>Plan a product</h2>
   <p class="note">Trend: <b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
   <div class="pick">${(Object.keys(KINDS) as Kind[]).map(q => act('kind', KINDS[q].name, q, q === p.kind ? 'on' : '')).join('')}</div>
   <h3>Genre</h3><div class="pick">${GENRES.filter(q => q.kind === p.kind).map(q => act('plan', q.name, { genre: q.id }, q.id === p.genre ? 'on' : '')).join('')}</div>
   ${known?.mix || known?.audience ? `<p class="note">Your notes: ${[known.mix ? k.sliders.map((s, i) => `${s} ${g.mix[i]}`).join(', ') : '', known.audience ? `for ${k.audiences[g.audience].toLowerCase()}` : ''].filter(Boolean).join('; ')}.</p>` : ''}
   <h3>Divide 10 points${left ? `, ${left} left` : ''}</h3>${k.sliders.map((s, i) => `<div class="slide"><span>${s}</span>${act('mix', '−', { i, d: -1 }, '', !p.mix[i])}${bar(p.mix[i] / 10)}${act('mix', '+', { i, d: 1 }, '', !left)}<b>${p.mix[i]}</b></div>`).join('')}
-  ${pickers('Audience', k.audiences, 'audience', p.audience)}${pickers('Price', PRICES, 'price', p.price)}
+  </section><section>${pickers('Audience', k.audiences, 'audience', p.audience)}${pickers('Price', PRICES, 'price', p.price)}
   <h3>Size</h3><div class="pick">${SCOPES.map((s, i) => act('plan', s.level > w.level ? `${s.name} (level ${s.level})` : s.name, { scope: i }, i === p.scope ? 'on' : '', s.level > w.level)).join('')}</div>
   <h3>Name and logo</h3><div class="name">${logo(p.genre, p.logo)}<input id="pname" maxlength="24" placeholder="Leave empty for a surprise" value="${esc(p.name)}" aria-label="Product name">${act('rename', 'New name')}${act('newLogo', 'New logo')}</div>
   <p style="margin:12px 0">${big(SCOPES[p.scope].work)} work, about ${pool ? clock(Math.max(45 + p.scope * 25, SCOPES[p.scope].work / share)) : 'forever: no rack is running'}.</p>
@@ -127,7 +128,7 @@ function racks(w: World) {
   return `<div class="facts">${fact('Compute', `${big(w.compute)} cu`)}${fact('Running', `${all.filter(m => m.s?.on).length} of ${all.length}`)}${fact('Power used', `${big(all.reduce((s, m) => s + (m.s?.kw ?? 0), 0))} kW`)}</div>
   ${all.length ? upgradeRow(w, all, 'Upgrade all racks') : ''}
   ${modes.length > 1 ? `<h3>Set all racks to</h3><div class="pick" style="margin-bottom:12px">${modes.map(q => send({ c: 'modeAll', mode: q.id }, q.name)).join('')}</div>` : ''}
-  ${all.map((m, i) => `<div class="row"><div><strong>Rack ${String(i + 1).padStart(2, '0')}</strong> <small>${m.fault ? 'Broken' : View.state(m) || 'Running'}</small></div><span class="num">${big(m.s?.out ?? 0)} cu</span>${modes.length > 1 ? modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('') : ''}${act('open', 'Open', `machine:${m.id}`)}</div>`).join('') || '<p>No racks yet. Press B to open the shop.</p>'}`;
+  <div class="racks">${all.map((m, i) => `<div class="row"><div><strong>Rack ${String(i + 1).padStart(2, '0')}</strong> <small>${m.fault ? 'Broken' : View.state(m) || 'Running'}</small></div><span class="num">${big(m.s?.out ?? 0)} cu</span>${modes.length > 1 ? modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('') : ''}${act('open', 'Open', `machine:${m.id}`)}</div>`).join('') || '<p>No racks yet. Press B to open the shop.</p>'}</div>`;
 }
 /** A friendly title for what somebody does most. */
 export function title(s: CrewStat) {
