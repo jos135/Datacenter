@@ -1,0 +1,38 @@
+{
+  "name": "garage-to-gigawatt",
+  "version": "0.0.1",
+  "description": "A co-op data center tycoon game for the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "shots": "node scripts/shots.mjs",
+    "start": "node server/main.ts",
+    "test": "node --test --test-force-exit --test-timeout=60000 'test/*.test.ts'",
+    "balance": "node scripts/autoplay.ts"
+  },
+  "dependencies": {
+    "n8ao": "^2.1.2",
+    "postprocessing": "^6.39.6",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "private": true,
+  "type": "module",
+  "overrides": {
+    "postprocessing": {
+      "three": "$three"
+    }
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

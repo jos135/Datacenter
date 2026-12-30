@@ -1,0 +1,217 @@
+import { aiDemand, BAYS, CORE, DEF, FAULTS, GENRE, GENRES, HALF_LIFE, KINDS, minSeconds, modelWork, PART, RATE, ROLES, SCOPES } from './catalog.ts';
+import { goalsDone, LEVELS } from './campaign.ts';
+import type { CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
+
+export type Emit = (e: GameEvent) => void;
+
+/** Repeatable randomness that is stored in the save file. */
+export function random(w: World) {
+  w.seed = (w.seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(w.seed ^ (w.seed >>> 15), 1 | w.seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function newWorld(name: string, seed = 1): World {
+  return {
+    v: 1, name, seed, clock: 0, nextId: 1, money: 5500, earned: 0, income: 0, costs: 0, compute: 0, level: 1, location: 0, finished: false,
+    machines: [], cables: [], projects: [], products: [], helpers: [],
+    trend: { kind: 'game', genre: 'farm', left: 420 }, known: {},
+    counts: { launches: { app: 0, game: 0, saas: 0 }, biggest: -1, best: 0, updates: 0, repairs: 0, streak: 0 },
+    coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, nextFault: 60,
+  };
+}
+
+/** What a rack can do by itself, before power, cooling and network. */
+export function rackSpec(m: Machine) {
+  const parts = (m.slots ?? []).map(s => (s ? PART[s] : null));
+  const one = (t: string) => parts[BAYS.indexOf(t as never)];
+  const cards = parts.slice(0, 4).filter(Boolean), cpu = one('cpu'), ram = one('ram'), disk = one('disk'), psu = one('psu');
+  const watts = parts.reduce((s, q) => s + (q?.watts ?? 0), 0);
+  const out = cards.reduce((s, q) => s + q!.cu!, 0) * (cpu?.mult ?? 0) * (ram?.mult ?? 0) * (disk?.mult ?? 1) * (DEF[m.kind].boost ?? 1);
+  const missing = !cards.length ? 'a compute card' : !cpu ? 'a processor' : !ram ? 'memory' : !psu ? 'a power supply' : watts > psu.supply! ? 'a bigger power supply' : '';
+  return { watts, out: missing ? 0 : out, missing };
+}
+
+/** Finds groups of machines joined by one kind of cable. */
+function groups(w: World, kind: CableKind) {
+  const root = new Map<number, number>();
+  const find = (a: number): number => { let r = a; while (root.has(r) && root.get(r) !== r) r = root.get(r)!; root.set(a, r); return r; };
+  for (const c of w.cables) if (c.kind === kind && c.b !== null) root.set(find(c.a), find(c.b));
+  return (id: number) => find(id);
+}
+
+export const staff = (w: World, role: string) => w.machines.filter(m => m.worker?.role === role).length;
+export const halfLife = (w: World) => HALF_LIFE * (1 + 0.12 * Math.min(6, staff(w, 'marketer')));
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+function utilities(w: World, dt: number, emit: Emit) {
+  const racks = w.machines.filter(m => DEF[m.kind].role === 'rack');
+  const specs = new Map(racks.map(m => [m.id, rackSpec(m)]));
+  const share: Record<CableKind, Map<number, number>> = { power: new Map(), coolant: new Map(), network: new Map() };
+  for (const kind of ['power', 'coolant', 'network'] as const) {
+    const find = groups(w, kind), cap = new Map<number, number>(), use = new Map<number, number>();
+    const add = (map: Map<number, number>, k: number, v: number) => map.set(k, (map.get(k) ?? 0) + v);
+    for (const m of w.machines) { const d = DEF[m.kind]; if (d.role === 'source' && d.feeds === kind && !m.fault) add(cap, find(m.id), d.capacity!); }
+    for (const m of racks) { const s = specs.get(m.id)!; if (!s.missing && !m.fault) add(use, find(m.id), kind === 'network' ? 1 : s.watts / 1000); }
+    for (const m of racks) { const g = find(m.id), c = cap.get(g) ?? 0, u = use.get(g) ?? 0; share[kind].set(m.id, c <= 0 ? 0 : u <= c ? 1 : c / u); }
+    for (const m of w.machines) {
+      const d = DEF[m.kind];
+      if (d.feeds !== kind) continue;
+      const g = find(m.id), c = cap.get(g) ?? 0, u = use.get(g) ?? 0, load = m.fault || !c ? 0 : u / c;
+      m.s = { on: !m.fault && c > 0, out: 0, kw: 0, p: 0, c: 0, n: 0, load: r2(load), cap: r2(c) };
+      if (kind === 'power' && d.role === 'source' && !m.fault) {
+        m.heat = load > 1.05 ? (m.heat ?? 0) + dt : 0;
+        if (m.heat > 30) { m.heat = 0; breakIt(w, m, emit, `${d.name} was overloaded and blew a fuse.`); }
+      }
+    }
+  }
+  let total = 0, kw = 0;
+  const pool = { build: 0, rent: 0, mine: 0, train: 0, ai: 0 };
+  for (const m of racks) {
+    const s = specs.get(m.id)!, p = share.power.get(m.id)!, c = share.coolant.get(m.id)!, n = share.network.get(m.id)!;
+    const out = m.fault || s.missing ? 0 : s.out * p * c * n, on = out > 0;
+    m.s = { on, out: Math.round(out * 10) / 10, kw: r2(p && !m.fault && !s.missing ? s.watts / 1000 : 0), p: r2(p), c: r2(c), n: r2(n), load: 0, cap: 0 };
+    total += out; kw += m.s.kw; pool[m.mode ?? 'build'] += out;
+  }
+  w.compute = Math.round(total * 10) / 10;
+  return { pool, kw, running: racks.filter(m => m.s!.on).length };
+}
+
+function breakIt(w: World, m: Machine, emit: Emit, text?: string) {
+  const type = DEF[m.kind].fault!;
+  m.fault = { type, step: 0, age: 0 };
+  emit({ type: 'bad', text: text ?? `${DEF[m.kind].name}: ${FAULTS[type].name.toLowerCase()}. Look at it and hold E.`, sound: 'alarm' });
+}
+
+export function repairStep(w: World, m: Machine, emit: Emit, who: string) {
+  if (!m.fault) return;
+  m.fault.step++;
+  if (m.fault.step >= FAULTS[m.fault.type].steps.length) {
+    delete m.fault; w.counts.repairs++;
+    emit({ type: 'good', text: `${who} repaired the ${DEF[m.kind].name.toLowerCase()}.`, sound: 'fixed' });
+  }
+}
+
+export function scoreOf(w: World, pl: Plan) {
+  const g = GENRE[pl.genre], off = pl.mix.reduce((s, v, i) => s + Math.abs(v - g.mix[i]), 0) / 2;
+  const aud = [1, 0.85, 0.7][Math.abs(pl.audience - g.audience)], price = [1, 0.92, 0.78][Math.abs(pl.price - g.audience)];
+  const team = 0.92 + 0.025 * w.model.gen + 0.01 * Math.min(6, staff(w, 'developer'));
+  return Math.max(5, Math.min(100, 100 * Math.max(0, 1 - off / 10) ** 1.2 * aud * price * team));
+}
+
+function launch(w: World, p: Project, emit: Emit) {
+  if (p.type === 'core') {
+    w.core.stage++;
+    emit({ type: 'good', text: `Gigawatt Core: ${CORE[w.core.stage - 1].name} is complete.`, sound: 'level' });
+    return;
+  }
+  if (p.type === 'update') {
+    const t = w.products.find(x => x.id === p.target);
+    if (!t) return;
+    t.version++; t.age = 0; t.peak *= 0.78; w.counts.updates++;
+    emit({ type: 'good', text: `${t.name} version ${t.version} is out.`, sound: 'launch' });
+    return;
+  }
+  const g = GENRE[p.genre], k = KINDS[p.kind], same = w.products.filter(x => x.genre === p.genre).length;
+  const score = Math.round(Math.max(5, Math.min(100, scoreOf(w, p) + random(w) * 6 - 3)));
+  const worst = p.mix.map((v, i) => g.mix[i] - v).reduce((a, v, i) => (Math.abs(v) > Math.abs(a.v) ? { v, i } : a), { v: 0, i: 0 });
+  const notes = (w.known[p.genre] ??= { mix: false, audience: false });
+  let review = 'A perfect match. Reviewers love it.';
+  if (Math.abs(worst.v) >= 1) review = `Reviewers want ${worst.v > 0 ? 'more' : 'less'} ${k.sliders[worst.i].toLowerCase()}.`;
+  else { notes.mix = true; if (p.audience !== g.audience) review = 'Great product, but made for the wrong audience.'; else if (p.price !== g.audience) review = `The price feels too ${p.price > g.audience ? 'high' : 'low'}.`; }
+  if (p.audience === g.audience) notes.audience = true;
+  const peak = SCOPES[p.scope].total / (HALF_LIFE / Math.LN2 / 60) * (score / 70) ** 1.6 * (p.hot ? 1.5 : 1) * 0.65 ** same;
+  const { work: _w, done: _d, type: _t, target: _g, hot: _h, ...plan } = p;
+  w.products.push({ ...plan, score, review, peak, age: 0, version: 1, income: 0 });
+  w.counts.launches[p.kind]++; w.counts.best = Math.max(w.counts.best, score); w.counts.biggest = Math.max(w.counts.biggest, p.scope);
+  emit({ type: 'good', text: `${p.name} launched and scores ${score}. ${review}`, sound: 'launch' });
+}
+
+export const projectSpeed = (w: World) => 1 + 0.06 * Math.min(8, staff(w, 'developer'));
+
+function helpers(w: World, dt: number, emit: Emit) {
+  const homes = w.machines.filter(m => m.worker?.role === 'technician' || m.worker?.role === 'drone');
+  w.helpers = w.helpers.filter(h => homes.some(m => m.id === h.id));
+  for (const m of homes) if (!w.helpers.some(h => h.id === m.id)) w.helpers.push({ id: m.id, x: m.x, z: m.z + 0.7, job: null, wait: 0 });
+  for (const h of w.helpers) {
+    const home = homes.find(m => m.id === h.id)!, drone = home.worker!.role === 'drone';
+    let job = h.job === null ? undefined : w.machines.find(m => m.id === h.job && m.fault);
+    if (!job) {
+      job = w.machines.find(m => m.fault && m.fault.age > (drone ? 4 : 10) && !w.helpers.some(o => o !== h && o.job === m.id));
+      h.job = job?.id ?? null; h.wait = 0;
+    }
+    const goal = job ?? home, tx = goal.x, tz = goal.z + (job ? DEF[job.kind].d / 2 + 0.5 : 0.7), dx = tx - h.x, dz = tz - h.z, dist = Math.hypot(dx, dz);
+    if (dist > 0.15) { const s = Math.min(1, (drone ? 4.5 : 1.9) * dt / dist); h.x = r2(h.x + dx * s); h.z = r2(h.z + dz * s); if (dist * (1 - s) > 0.15 && s < 0.02) h.x = tx; }
+    else if (job) { h.wait += dt; if (h.wait >= (drone ? 2 : 4)) { h.wait = 0; repairStep(w, job, emit, home.worker!.name); } }
+  }
+}
+
+/** Moves the whole company forward by dt seconds. */
+export function tick(w: World, dt: number, emit: Emit) {
+  w.clock += dt;
+  const { pool, kw, running } = utilities(w, dt, emit);
+
+  // Products in development share the racks that are set to build.
+  let left = pool.build * projectSpeed(w) * dt, waiting = w.projects.slice().sort((a, b) => (a.work - a.done) - (b.work - b.done));
+  while (waiting.length && left > 1e-9) {
+    const p = waiting.shift()!, cap = p.type === 'core' ? Infinity : p.work / minSeconds(p.type === 'update' ? 0 : p.scope) * dt;
+    const give = Math.min(left / (waiting.length + 1), cap, p.work - p.done);
+    p.done += give; left -= give;
+  }
+  for (const p of w.projects.filter(x => x.done >= x.work - 1e-6)) { w.projects.splice(w.projects.indexOf(p), 1); launch(w, p, emit); }
+
+  // Money
+  const hl = halfLife(w);
+  let income = 0;
+  for (const p of w.products) { p.age += dt; p.income = r2(p.peak * 0.5 ** (p.age / hl)); income += p.income; }
+  income += pool.rent * RATE.rent * 60;
+  if (w.ai.open) {
+    const demand = aiDemand(w.model.gen) * (1 + 0.15 * Math.min(6, staff(w, 'marketer'))), target = Math.min(demand, pool.ai) * 25;
+    w.ai.users += (target - w.ai.users) * Math.min(1, dt / 40);
+    income += w.ai.users / 25 * RATE.ai * 60;
+  }
+  w.coins += pool.mine * RATE.coin * dt;
+  const wages = w.machines.reduce((s, m) => s + (m.worker ? ROLES[m.worker.role].wage * (1 + w.location * 1.5) : 0), 0);
+  w.costs = r2(kw * RATE.power * 60 + wages); w.income = r2(income);
+  w.earned += income * dt / 60;
+  w.money = Math.max(0, w.money + (income - w.costs) * dt / 60);
+
+  // The coin price wanders and is pulled back towards 100.
+  if (Math.floor(w.clock / 5) !== Math.floor((w.clock - dt) / 5)) {
+    w.coinPrice = r2(Math.max(35, Math.min(260, w.coinPrice * (1 + (random(w) - 0.5) * 0.16) + (100 - w.coinPrice) * 0.03)));
+    w.coinHistory = [...w.coinHistory.slice(-47), w.coinPrice];
+  }
+  if (pool.train > 0) {
+    w.model.done += pool.train * dt;
+    if (w.model.done >= modelWork(w.model.gen)) { w.model.done = 0; w.model.gen++; emit({ type: 'good', text: `AI model generation ${w.model.gen} is trained. Products now score higher.`, sound: 'level' }); }
+  }
+
+  w.trend.left -= dt;
+  if (w.trend.left <= 0) {
+    const g = GENRES[Math.floor(random(w) * GENRES.length)];
+    w.trend = { kind: g.kind, genre: g.id, left: 420 };
+    emit({ type: 'toast', text: `New trend: ${g.name}. Products of this type earn 50% more.` });
+  }
+
+  // Faults
+  const broken = w.machines.filter(m => m.fault);
+  for (const m of broken) m.fault!.age += dt;
+  if (broken.some(m => m.fault!.age > 60)) w.counts.streak = 0; else if (running >= 4) w.counts.streak += dt;
+  if (w.level >= 3) {
+    w.nextFault -= dt;
+    if (w.nextFault <= 0) {
+      w.nextFault = (150 + random(w) * 170) / (1 + w.location * 0.35);
+      const ok = w.machines.filter(m => DEF[m.kind].fault && !m.fault && m.s?.on && (DEF[m.kind].role === 'rack' || m.s.load > 0));
+      if (ok.length && broken.length < 1 + w.location) breakIt(w, ok[Math.floor(random(w) * ok.length)], emit);
+    }
+  }
+  helpers(w, dt, emit);
+
+  if (!w.finished && goalsDone(w)) {
+    const l = LEVELS[w.level - 1];
+    w.money += l.reward;
+    if (w.level === LEVELS.length) { w.finished = true; emit({ type: 'win', text: 'The Gigawatt Core is shining. You built it together.', sound: 'level' }); }
+    else { w.level++; emit({ type: 'level', text: `Level ${w.level}: ${LEVELS[w.level - 1].name}`, sound: 'level' }); }
+  }
+}

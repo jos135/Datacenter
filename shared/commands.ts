@@ -1,0 +1,211 @@
+import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
+import { random, repairStep, type Emit } from './sim.ts';
+import type { Cable, CableKind, Command, Machine, Player, Vec2, World } from './types.ts';
+
+export class Refused extends Error {}
+const no = (why: string): never => { throw new Refused(why); };
+const money = (n: number) => `$${Math.ceil(n).toLocaleString('en-US')}`;
+
+/** Why a machine can't stand here, or an empty string if it can. */
+export function placeProblem(w: World, kind: string, x: number, z: number, r: number, ignore = -1): string {
+  const d = DEF[kind], room = PLACES[w.location], [sx, sz] = size(d, r);
+  if (Math.abs(x) + sx / 2 > room.w / 2 - 0.1 || Math.abs(z) + sz / 2 > room.d / 2 - 0.1) return 'Too close to the wall.';
+  const hit = (ox: number, oz: number, ow: number, od: number) => Math.abs(x - ox) < (sx + ow) / 2 - 0.01 && Math.abs(z - oz) < (sz + od) / 2 - 0.01;
+  if (room.blocked.some(b => hit(...b))) return 'Something is in the way.';
+  for (const m of w.machines) if (m.id !== ignore) { const [ow, od] = size(DEF[m.kind], m.r); if (hit(m.x, m.z, ow, od)) return 'Something is in the way.'; }
+  return '';
+}
+
+/** The full floor path of a cable. Corners are added so that cables run square to the walls. */
+export function route(w: World, c: Cable, end?: Vec2): Vec2[] {
+  const a = w.machines.find(m => m.id === c.a)!, b = c.b === null ? undefined : w.machines.find(m => m.id === c.b);
+  const pa = portPos(a, c.kind, c.pa), stops: Vec2[] = [[pa.ox, pa.oz], ...c.pts];
+  if (b) { const q = portPos(b, c.kind, c.pb); stops.push([q.ox, q.oz]); } else if (end) stops.push(end);
+  const out: Vec2[] = [stops[0]];
+  for (const s of stops.slice(1)) {
+    const l = out.at(-1)!;
+    if (Math.abs(l[0] - s[0]) > 0.02 && Math.abs(l[1] - s[1]) > 0.02) out.push(a.r % 2 ? [s[0], l[1]] : [l[0], s[1]]);
+    out.push(s);
+  }
+  return out;
+}
+export const cableLength = (pts: Vec2[]) => pts.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
+
+export function freePort(w: World, m: Machine, kind: CableKind): number {
+  const d = DEF[m.kind];
+  if (d.role !== 'rack' && d.feeds !== kind) return -1;
+  const used = new Set(w.cables.filter(c => c.kind === kind).flatMap(c => [c.a === m.id ? c.pa : -1, c.b === m.id ? c.pb : -1]));
+  for (let i = 0; i < d.ports; i++) if (!used.has(i)) return i;
+  return -1;
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : no('Bad number.'));
+const int = (v: unknown, lo: number, hi: number) => { const n = num(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : no('Bad value.'); };
+const snap = (v: unknown) => Math.round(num(v) * 8) / 8;
+
+function pay(w: World, n: number) { if (w.money < n) no(`You need ${money(n)}.`); w.money -= n; }
+function unlock(w: World, level: number) { if (w.level < level) no(`Unlocks at level ${level}.`); }
+const partsValue = (m: Machine) => (m.slots ?? []).reduce((s, q) => s + (q ? PART[q].price : 0), 0);
+export const saleValue = (m: Machine) => Math.floor((DEF[m.kind].price + partsValue(m)) * RESALE);
+
+/** Carries out one request from a player. Throws Refused with a readable reason. */
+export function apply(w: World, me: Player, c: Command, emit: Emit) {
+  const find = (id: unknown) => w.machines.find(m => m.id === id) ?? no('That machine is gone.');
+  const mine = () => w.cables.find(q => q.holder === me.id) ?? no('You are not holding a cable.');
+  const rack = (id: unknown) => { const m = find(id); return m.slots ? m : no('That is not a rack.'); };
+  const unplug = (id: number) => { w.cables = w.cables.filter(q => q.a !== id && q.b !== id); };
+  switch (c.c) {
+    case 'place': {
+      const d = Object.hasOwn(DEF, c.kind) ? DEF[c.kind] : no('Unknown machine.'), x = snap(c.x), z = snap(c.z), r = int(c.r, 0, 3);
+      unlock(w, d.level);
+      if (d.role === 'core' && w.machines.some(m => m.kind === 'core')) no('One is enough.');
+      const why = placeProblem(w, c.kind, x, z, r); if (why) no(why);
+      pay(w, d.price);
+      const m: Machine = { id: w.nextId++, kind: c.kind, x, z, r };
+      if (d.role === 'rack') { m.slots = BAYS.map(() => null); m.mode = 'build'; }
+      if (d.role === 'dock') m.worker = { role: 'drone', name: 'A drone' };
+      w.machines.push(m); emit({ type: 'toast', text: '', sound: 'place' });
+      return;
+    }
+    case 'move': {
+      const m = find(c.id), x = snap(c.x), z = snap(c.z), r = int(c.r, 0, 3), why = placeProblem(w, m.kind, x, z, r, m.id);
+      if (why) no(why);
+      unplug(m.id); m.x = x; m.z = z; m.r = r; emit({ type: 'toast', text: '', sound: 'place' });
+      return;
+    }
+    case 'sell': {
+      const m = find(c.id);
+      if (m.kind === 'core') no('Nobody can afford this one.');
+      unplug(m.id); w.machines.splice(w.machines.indexOf(m), 1); w.money += saleValue(m); emit({ type: 'toast', text: `Sold for ${money(saleValue(m))}.`, sound: 'cash' });
+      return;
+    }
+    case 'part': {
+      const m = rack(c.id), slot = int(c.slot, 0, BAYS.length - 1), old = m.slots![slot], part = c.part === null ? null : Object.hasOwn(PART, c.part) ? PART[c.part] : no('Unknown part.');
+      if (part?.id === old) return;
+      if (part) { if (part.type !== BAYS[slot]) no('That part does not fit in this bay.'); unlock(w, part.level); }
+      const back = old ? Math.floor(PART[old].price * RESALE) : 0;
+      if (part) pay(w, part.price - back); else w.money += back;
+      m.slots![slot] = part?.id ?? null; emit({ type: 'toast', text: '', sound: 'part' });
+      return;
+    }
+    case 'fill': {
+      // Fits the best parts the company can afford in all empty bays, needed parts first.
+      const m = rack(c.id); let fitted = 0;
+      const empty = [4, 5, 7, 0, 1, 2, 3, 6].filter(i => !m.slots![i]), need = Math.max(1, empty.length);
+      empty.forEach((slot, n) => {
+        const best = PARTS.filter(q => q.type === BAYS[slot] && q.level <= w.level && q.price <= Math.max(w.money / Math.max(1, Math.min(need, 5) - n), n > 3 ? w.money * 0.5 : 0)).at(-1) ?? PARTS.find(q => q.type === BAYS[slot] && q.price <= w.money);
+        if (best) { w.money -= best.price; m.slots![slot] = best.id; fitted++; }
+      });
+      const watts = m.slots!.reduce((s, q) => s + (q ? PART[q].watts : 0), 0), psu = m.slots![7];
+      if (psu && PART[psu].supply! < watts) {
+        const big = PARTS.find(q => q.type === 'psu' && q.supply! >= watts && q.level <= w.level);
+        if (big && w.money + PART[psu].price >= big.price) { w.money += PART[psu].price - big.price; m.slots![7] = big.id; }
+      }
+      if (!fitted) no('No empty bay you can afford to fill.');
+      emit({ type: 'toast', text: '', sound: 'part' });
+      return;
+    }
+    case 'mode': case 'modeAll': {
+      const mode = MODES.find(q => q.id === c.mode) ?? no('Unknown job.');
+      unlock(w, mode.level);
+      if (c.c === 'mode') rack(c.id).mode = mode.id; else for (const m of w.machines) if (m.slots) m.mode = mode.id;
+      return;
+    }
+    case 'cstart': {
+      if (w.cables.some(q => q.holder === me.id)) no('Finish or drop your cable first.');
+      if (!Object.hasOwn(CABLE, c.kind)) no('Unknown cable.');
+      const m = find(c.id), port = freePort(w, m, c.kind);
+      if (port < 0) no(DEF[m.kind].role !== 'rack' && DEF[m.kind].feeds !== c.kind ? `The ${DEF[m.kind].name.toLowerCase()} has no socket for a ${CABLE[c.kind].name.toLowerCase()}.` : 'No free socket for this cable.');
+      w.cables.push({ id: w.nextId++, kind: c.kind, a: m.id, pa: port, b: null, pb: 0, pts: [], holder: me.id }); emit({ type: 'toast', text: '', sound: 'plug' });
+      return;
+    }
+    case 'cpoint': {
+      const q = mine(), room = PLACES[w.location], pt: Vec2 = [snap(c.x), snap(c.z)];
+      if (Math.abs(pt[0]) > room.w / 2 || Math.abs(pt[1]) > room.d / 2) no('Outside the room.');
+      if (q.pts.length >= 40 || cableLength(route(w, q, pt)) > MAX_CABLE) no('The cable is not long enough.');
+      q.pts.push(pt);
+      return;
+    }
+    case 'cundo': { const q = mine(); if (q.pts.length) q.pts.pop(); else w.cables.splice(w.cables.indexOf(q), 1); return; }
+    case 'cdrop': { const q = mine(); if (!q.pts.length) w.cables.splice(w.cables.indexOf(q), 1); else q.holder = null; return; }
+    case 'cgrab': {
+      const q = w.cables.find(x => x.id === c.id && x.b === null) ?? no('That cable is not loose.');
+      if (q.holder) no('Someone else is holding it.');
+      if (w.cables.some(x => x.holder === me.id)) no('You already hold a cable.');
+      q.holder = me.id;
+      return;
+    }
+    case 'cplug': {
+      const q = mine(), m = find(c.id), port = freePort(w, m, q.kind);
+      if (m.id === q.a) no('That is where the cable starts.');
+      if (port < 0) no('No free socket for this cable.');
+      const done: Cable = { ...q, b: m.id, pb: port, holder: null }, len = cableLength(route(w, done));
+      if (len > MAX_CABLE) no('The cable is not long enough.');
+      pay(w, len * CABLE[q.kind].price);
+      Object.assign(q, done); emit({ type: 'toast', text: '', sound: 'plug' });
+      return;
+    }
+    case 'ccut': { const i = w.cables.findIndex(x => x.id === c.id); if (i < 0) no('That cable is gone.'); w.cables.splice(i, 1); emit({ type: 'toast', text: '', sound: 'plug' }); return; }
+    case 'develop': {
+      const q = c.plan;
+      if (!q || typeof q !== 'object' || !Object.hasOwn(KINDS, q.kind) || !Object.hasOwn(GENRE, q.genre) || GENRE[q.genre].kind !== q.kind) no('Choose a kind and a genre.');
+      const scope = int(q.scope, 0, SCOPES.length - 1);
+      unlock(w, SCOPES[scope].level);
+      if (!Array.isArray(q.mix) || q.mix.length !== 3) no('Divide ten points.');
+      const mix = [0, 1, 2].map(i => int(q.mix[i], 0, 10)) as [number, number, number];
+      if (mix[0] + mix[1] + mix[2] !== 10) no('Divide exactly ten points.');
+      if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
+      if (w.products.length + w.projects.filter(x => x.type === 'new').length >= productSlots(w.level)) no('Too many live products. Retire one first.');
+      const name = String(q.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24) || `${GENRE[q.genre].name} ${w.nextId}`;
+      w.projects.push({ id: w.nextId++, kind: q.kind, genre: q.genre, audience: int(q.audience, 0, 2), price: int(q.price, 0, 2), scope, mix, name, work: SCOPES[scope].work, done: 0, type: 'new', hot: w.trend.genre === q.genre });
+      return;
+    }
+    case 'update': {
+      const t = w.products.find(q => q.id === c.id) ?? no('That product is gone.');
+      if (w.projects.some(q => q.target === t.id)) no('An update is already in development.');
+      if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
+      const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, ...plan } = t;
+      w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35, done: 0, type: 'update', target: t.id, hot: false });
+      return;
+    }
+    case 'cancel': { const i = w.projects.findIndex(q => q.id === c.id && q.type !== 'core'); if (i < 0) no('That project cannot be stopped.'); w.projects.splice(i, 1); return; }
+    case 'retire': { const i = w.products.findIndex(q => q.id === c.id); if (i < 0) no('That product is gone.'); w.products.splice(i, 1); w.projects = w.projects.filter(q => q.target !== c.id); return; }
+    case 'hire': {
+      const m = find(c.id);
+      if (DEF[m.kind].role !== 'desk') no('You need a desk.');
+      if (m.worker) no('This desk is taken.');
+      if (c.role !== 'technician' && c.role !== 'developer' && c.role !== 'marketer') no('Unknown job.');
+      pay(w, ROLES[c.role].fee);
+      const free = STAFF_NAMES.filter(n => !w.machines.some(q => q.worker?.name === n)), name = (free.length ? free : STAFF_NAMES)[Math.floor(random(w) * (free.length || STAFF_NAMES.length))];
+      m.worker = { role: c.role, name }; emit({ type: 'good', text: `${name} joins as ${ROLES[c.role].name.toLowerCase()}.`, sound: 'cash' });
+      return;
+    }
+    case 'fire': { const m = find(c.id); if (DEF[m.kind].role !== 'desk') no('Nobody works here.'); delete m.worker; return; }
+    case 'expand': {
+      const next = PLACES[w.location + 1] ?? no('This is the biggest location.');
+      unlock(w, next.level); pay(w, next.price); w.location++;
+      emit({ type: 'level', text: `Welcome to the ${next.name.toLowerCase()}.`, sound: 'level' });
+      return;
+    }
+    case 'sellCoins': { if (w.coins < 0.01) no('No coins to sell.'); const v = w.coins * w.coinPrice; w.money += v; w.earned += v; w.coins = 0; emit({ type: 'good', text: `Sold GigaCoin for ${money(v)}.`, sound: 'cash' }); return; }
+    case 'openAi': { unlock(w, 9); if (!w.model.gen) no('Train a model first.'); w.ai.open = true; return; }
+    case 'core': {
+      if (!w.machines.some(m => m.kind === 'core')) no('Place the Gigawatt Core first.');
+      if (w.projects.some(q => q.type === 'core')) no('This stage is already being built.');
+      const s = CORE[w.core.stage] ?? no('The core is complete.');
+      pay(w, s.price);
+      w.projects.push({ id: w.nextId++, kind: 'app', genre: 'weather', audience: 0, price: 0, scope: 0, mix: [4, 3, 3], name: `Core: ${s.name}`, work: s.work, done: 0, type: 'core', hot: false });
+      return;
+    }
+    case 'coffee': { const m = find(c.id); if (DEF[m.kind].role !== 'coffee') no('No coffee here.'); me.coffee = 90; emit({ type: 'toast', text: 'Coffee! You walk faster for 90 seconds.', sound: 'coffee', to: me.id }); return; }
+    case 'repair': {
+      const m = find(c.id);
+      if (!m.fault) no('Nothing to repair.');
+      const [sx, sz] = size(DEF[m.kind], m.r);
+      if (Math.hypot(Math.max(0, Math.abs(me.x - m.x) - sx / 2), Math.max(0, Math.abs(me.z - m.z) - sz / 2)) > 3) no('Come closer.');
+      repairStep(w, m, emit, me.name);
+      return;
+    }
+    default: no('Unknown request.');
+  }
+}
