@@ -16,12 +16,14 @@ export interface Machine {
 export interface Cable { id: number; kind: CableKind; a: number; pa: number; b: number | null; pb: number; pts: Vec2[]; holder: string | null; from?: string }
 export interface Plan { kind: Kind; genre: string; audience: number; price: number; scope: number; mix: [number, number, number]; name: string; logo?: number }
 export interface Project extends Plan { id: number; work: number; done: number; type: 'new' | 'update' | 'core' | 'sat' | 'mind'; target?: number; hot: boolean }
-export interface Product extends Plan { id: number; score: number; review: string; peak: number; age: number; version: number; income: number; viral?: number; /** The AI model inside, by name. */ model?: string; copy?: { by: number; left: number } }
+export interface Product extends Plan { id: number; score: number; review: string; peak: number; age: number; version: number; income: number; viral?: number; /** The AI model inside, by name. */ model?: string; copy?: { by: number; left: number }; /** Developers leave this product alone. */ manual?: boolean }
 /** A small AI model in training. `ask` is the question that waits for an answer, `good` the seconds without rack trouble. */
 export interface LabRun { type: string; size: number; data: string; name: string; work: number; done: number; speed: number; bonus: number; good: number; time: number; asked: number; seen: string[]; ask: { card: string; left: number; turn: number } | null; last: { text: string; q: number; who: string } | null; by: string[] }
 export interface LabModel { id: number; name: string; type: string; size: number; score: number }
 /** A job from a big customer. `on` is true once the team accepted it. */
 export interface Deal { id: number; client: string; type: 'launch' | 'rent' | 'update' | 'uptime'; target: number; genre?: string; kind?: Kind; reward: number; left: number; done: number; on: boolean }
+/** A customer who stays. `terms` is null until the team signs, `happy` goes from 0 to 100, `more` means that it wants to grow. */
+export interface Regular { id: number; name: string; need: number; terms: number | null; happy: number; time: number; by?: string; more?: boolean }
 /** A machine in a box, on its way to the place (tx, tz) where it will stand. */
 export interface Crate { id: number; kind: string; x: number; z: number; tx: number; tz: number; r: number; price: number; holders: string[]; by: string[] }
 export interface Crisis { type: string; left: number; total: number; spots: { id: number; x: number; z: number; step: number }[]; by: string[] }
@@ -42,12 +44,18 @@ export interface World {
   rivals: { income: number; beaten: boolean }[]; deals: Deal[]; dealsDone: number; heat: { wait: number; left: number } | null; nextSurprise: number; news: { at: number; text: string }[];
   research: { points: number; done: string[] }; perks: string[]; hats: string[];
   lab: { run: LabRun | null; models: LabModel[]; sold: Record<string, { n: number; at: number }>; trained: number; best: number; share: number };
+  /** Developers start updates by themselves. */ auto: { updates: boolean };
+  regulars: Regular[]; nextRegular: number; awards: string[];
 }
 export interface Player { id: string; name: string; color: string; face: number; x: number; z: number; yaw: number; pitch: number; coffee: number; hat?: string; /** Height above the floor while jumping. */ y?: number }
 export type GameEvent = { type: 'toast' | 'good' | 'bad' | 'level' | 'win' | 'crisis' | 'five'; text: string; sound?: string; to?: string };
 
 export type Command =
   | { c: 'place'; kind: string; x: number; z: number; r: number }
+  | { c: 'copy'; id: number; x: number; z: number; r: number }
+  | { c: 'jobs'; mode: Mode; n: number }
+  | { c: 'auto'; updates: boolean } | { c: 'manual'; id: number; on: boolean }
+  | { c: 'sign'; id: number; terms: number } | { c: 'grow'; id: number } | { c: 'endRegular'; id: number }
   | { c: 'move'; id: number; x: number; z: number; r: number }
   | { c: 'sell'; id: number }
   | { c: 'upgrade'; id: number }

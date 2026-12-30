@@ -25,6 +25,7 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | 1, 2, 3 | Shortcuts for power, coolant and network |
 | U | Upgrade the rack you look at. The Racks tab upgrades all of them |
 | G | Move a machine |
+| K | Copy the machine you look at. A rack comes with its parts, job and cables |
 | T, in the shop | Order it as a crate and carry it in together, for a discount |
 | H | High five |
 | 4, 5, 6 | Wave, dance or cheer |
@@ -35,6 +36,12 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | B | Shop |
 | Tab | Mission Board: campaign, products, racks, expansion |
 | Esc | Menu with settings and controls, or close a window |
+
+## Good to know
+
+- Copy a whole rack with K. Parts, job and cables come along if a splitter on the same line has a free socket.
+- The Racks tab divides racks over jobs. Regular customers (from level 5, Market tab) use the racks set to Rental.
+- Developers can release updates by themselves. Switch it on in the Products tab.
 
 ## Develop
 

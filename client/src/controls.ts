@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CABLE, DEF, FAULTS, PLACES, size } from '../../shared/catalog.ts';
 import { cableLength, costOf, freePort, placeProblem, route } from '../../shared/commands.ts';
+import { planCopy, type CopyPlan } from '../../shared/copy.ts';
 import { repairSteps } from '../../shared/sim.ts';
 import { fx } from '../../shared/research.ts';
 import { planUpgrades } from '../../shared/upgrade.ts';
@@ -23,7 +24,7 @@ const carried = () => game.world?.crates.find(c => c.holders.includes(game.you))
 export class Controls {
   yaw = 0; pitch = -0.08; keys = new Set<string>(); aim: Aim = {}; repair = 0;
   /** A machine that is being placed, or moved if it has an id. */
-  placing: { kind: string; id?: number; r: number; x: number; z: number; why: string; carry?: boolean } | null = null;
+  placing: { kind: string; id?: number; r: number; x: number; z: number; why: string; carry?: boolean; /** The rack that is being copied. */ copy?: number } | null = null;
   private carry = false;
   private view: View; private ui: Ui; private bob = 0; private sent = 0; private ray = new THREE.Raycaster(); private drag: { id: number; x: number; y: number; far: number } | null = null; private swallow = 0; private cableAt = 0;
   constructor(view: View, ui: Ui) {
@@ -73,6 +74,18 @@ export class Controls {
   private rotate(n: number) { if (this.placing) { this.placing.r = (this.placing.r + n + 4) % 4; play('turn'); } }
 
   start(kind: string, id?: number) { const m = id === undefined ? undefined : game.world?.machines.find(q => q.id === id); this.placing = { kind, id, r: m?.r ?? this.facing(), x: 0, z: 0, why: '', carry: this.carry && id === undefined && this.canCarry(kind) }; this.ui.close(); this.view.canvas.focus(); this.lock(); }
+  /** Places the same machine again. A rack comes with its parts, job and cables. */
+  copy(m: Machine) {
+    if (['core', 'pad'].includes(DEF[m.kind].role)) { this.ui.toast('One is enough.'); return; }
+    this.start(m.kind); if (m.slots) Object.assign(this.placing!, { copy: m.id, r: m.r, carry: false });
+  }
+  private plan: { key: string; is: CopyPlan } | null = null;
+  /** What the copy will cost and connect to here. Only worked out again when something changed. */
+  private copied(p: NonNullable<Controls['placing']>) {
+    const w = game.world!, m = p.copy === undefined ? undefined : w.machines.find(q => q.id === p.copy); if (!m) return null;
+    const key = `${p.copy} ${p.x} ${p.z} ${p.r} ${game.rev}`; if (this.plan?.key !== key) this.plan = { key, is: planCopy(w, m, p.x, p.z, p.r) };
+    return this.plan!.is;
+  }
   private canCarry(kind: string) { return ['rack', 'source'].includes(DEF[kind].role); }
   /** New machines turn their front to the player. */
   private facing() { return ((Math.round(this.yaw / (Math.PI / 2)) % 4) + 4) % 4; }
@@ -84,6 +97,7 @@ export class Controls {
     if (button !== 0) return;
     if (p) {
       if (p.why) { this.ui.toast(p.why, 'bad'); play('no'); return; }
+      if (p.copy !== undefined) { cmd({ c: 'copy', id: p.copy, x: p.x, z: p.z, r: p.r }); return; }
       if (p.id !== undefined) { cmd({ c: 'move', id: p.id, x: p.x, z: p.z, r: p.r }); this.placing = null; } else { cmd({ c: p.carry ? 'order' : 'place', kind: p.kind, x: p.x, z: p.z, r: p.r }); if (p.carry || !['rack', 'hub', 'desk'].includes(DEF[p.kind].role)) this.placing = null; }
     } else if (c) { if (a.machine) cmd({ c: 'cplug', id: a.machine.id }); else if (a.floor) { cmd({ c: 'cpoint', x: a.floor.x, z: a.floor.z }); play('click'); } }
     else if (a.board || a.machine || a.loose || a.crate || carried()) this.use();
@@ -140,8 +154,9 @@ export class Controls {
     else if (e.code === 'KeyC') this.cable();
     else if (e.code === 'KeyE') this.use();
     else if (e.code === 'KeyR') this.rotate(1);
-    else if (e.code === 'KeyT' && this.placing && this.placing.id === undefined && this.canCarry(this.placing.kind)) { this.carry = this.placing.carry = !this.placing.carry; play('click'); }
+    else if (e.code === 'KeyT' && this.placing && this.placing.id === undefined && this.placing.copy === undefined && this.canCarry(this.placing.kind)) { this.carry = this.placing.carry = !this.placing.carry; play('click'); }
     else if (e.code === 'KeyU' && m?.slots) cmd({ c: 'improve', id: m.id });
+    else if (e.code === 'KeyK' && m && !c && !carried()) this.copy(m);
     else if (e.code === 'KeyV') this.view.third = !this.view.third;
     else if (/^Digit[456]$/.test(e.code)) { this.view.third ||= game.players.length < 2; game.link?.send({ t: 'emote', kind: EMOTES[Number(e.code.at(-1)) - 4] }); }
     else if (e.code === 'KeyH') cmd({ c: 'five' });
@@ -210,18 +225,23 @@ export class Controls {
     this.aim = a;
     if (p) {
       const at = floor && floor.distanceTo(ray.origin) < 7 ? floor : ray.origin.clone().add(ray.direction.clone().setY(0).normalize().multiplyScalar(3.5));
-      p.x = Math.round(at.x * 4) / 4; p.z = Math.round(at.z * 4) / 4; p.why = placeProblem(w, p.kind, p.x, p.z, p.r, p.id ?? -1); const price = this.price(p); if (!p.why && p.id === undefined && w.money < price) p.why = `You need ${cash(price)}.`;
+      p.x = Math.round(at.x * 4) / 4; p.z = Math.round(at.z * 4) / 4; if (p.copy !== undefined && !w.machines.some(q => q.id === p.copy)) p.copy = undefined;
+      p.why = placeProblem(w, p.kind, p.x, p.z, p.r, p.id ?? -1); const price = this.price(p); if (!p.why && p.id === undefined && w.money < price) p.why = `You need ${cash(price)}.`;
       this.view.showGhost(p.kind, p.x, p.z, p.r, !p.why);
     } else this.view.showGhost(null);
     this.view.highlight(!p && a.machine ? a.machine : null, a.crate ? { x: a.crate.x, z: a.crate.z, w: 1.2, h: 1 } : a.spot ? { x: a.spot.x, z: a.spot.z, w: 0.95, h: w.crisis?.type === 'flood' ? 0.35 : 1.4 } : undefined);
     const dir = ray.direction; this.view.handAt = !mine ? null : a.machine ? [ray.origin.x + dir.x * near, Math.max(0.1, ray.origin.y + dir.y * near), ray.origin.z + dir.z * near] : a.floor ? [Math.round(a.floor.x * 8) / 8, 0.04, Math.round(a.floor.z * 8) / 8] : [ray.origin.x + dir.x * 1.3, Math.max(0.3, 1.1 + dir.y), ray.origin.z + dir.z * 1.3];
   }
 
-  private price(p: { kind: string; carry?: boolean }) { return Math.round(costOf(game.world!, p.kind) * (p.carry ? 1 - CARRY_DISCOUNT : 1)); }
+  private price(p: NonNullable<Controls['placing']>) { return this.copied(p)?.price ?? Math.round(costOf(game.world!, p.kind) * (p.carry ? 1 - CARRY_DISCOUNT : 1)); }
   /** Short help for what the player looks at. Each entry is a key and what it does. */
   prompts(): { title: string; info?: string; keys: [string, string][] } | null {
     const w = game.world; if (!w || this.ui.isOpen()) return null;
     const p = this.placing, c = held(), a = this.aim, m = a.machine;
+    if (p && p.copy !== undefined) {
+      const q = this.copied(p), n = q?.wires.length ?? 0;
+      return { title: `Copy of this rack, ${cash(this.price(p))}`, info: p.why || (q?.open.length ? `Connects ${n} of ${n + q.open.length} cables. Add a splitter near here for the rest.` : n ? `With the same parts and job. Cables that connect by themselves: ${n}.` : 'With the same parts and job. The original has no cables to copy.'), keys: [['Click', 'Place'], ['R', 'Turn'], ['X', 'Stop']] };
+    }
     if (p) return { title: p.id === undefined ? `${DEF[p.kind].name}, ${cash(this.price(p))}` : `Move ${DEF[p.kind].name.toLowerCase()}`, info: p.why || (p.id === undefined ? p.carry ? 'Comes in a crate by the door. You carry it here.' : undefined : 'Its cables come off.'), keys: [['Click', p.carry ? 'Order it here' : 'Place'], ['R', 'Turn'], ...(p.id === undefined && this.canCarry(p.kind) ? [['T', p.carry ? 'Have it delivered' : 'Carry it yourself, 15% off'] as [string, string]] : []), ['X', 'Stop']] };
     const box = carried();
     if (box) return { title: `Carrying a ${DEF[box.kind].name.toLowerCase()}`, info: box.holders.length > 1 ? 'Together you walk at full speed.' : 'Alone you walk slowly. A friend can take the other side.', keys: [['E', 'Put it down']] };
@@ -235,7 +255,7 @@ export class Controls {
       if (m.fault) { const f = FAULTS[m.fault.type]; return { title: `${title}: ${f.name.toLowerCase()}`, info: `Step ${m.fault.step + 1} of ${repairSteps(w, m)}`, keys: [['Hold E', f.steps[m.fault.step]]] }; }
       const s = m.s, unit = d.feeds === 'network' ? 'racks' : 'kW', info = m.slots ? View.state(m) || `${(s?.out ?? 0).toLocaleString('en-US')} cu` : d.feeds && s ? (s.cap ? `${Math.round(s.load * s.cap * 10) / 10} of ${s.cap} ${unit}${s.load > 1 ? '. Overloaded!' : ''}` : `Not connected to a ${d.feeds === 'power' ? 'generator' : d.feeds === 'coolant' ? 'chiller' : 'modem'}`) : undefined;
       const wires: [string, string][] = this.wires(m).slice(0, 1).map(k => ['C', CABLE[k].name]);
-      return { title, info, keys: [['E', m.kind === 'arcade' || m.kind === 'pong' ? 'Play' : d.role === 'pad' ? 'Orbit view' : d.role === 'coffee' ? 'Drink coffee' : 'Open'], ...wires, ...(m.slots && planUpgrades(w, [m]).changes.length ? [['U', 'Upgrade'] as [string, string]] : []), ['G', 'Move']] };
+      return { title, info, keys: [['E', m.kind === 'arcade' || m.kind === 'pong' ? 'Play' : d.role === 'pad' ? 'Orbit view' : d.role === 'coffee' ? 'Drink coffee' : 'Open'], ...wires, ...(m.slots && planUpgrades(w, [m]).changes.length ? [['U', 'Upgrade'] as [string, string]] : []), ...(['core', 'pad'].includes(d.role) ? [] : [['K', 'Copy'] as [string, string]]), ['G', 'Move']] };
     }
     if (a.cut) return { title: CABLE[a.cut.kind].name, keys: [['X', 'Remove']] };
     return null;

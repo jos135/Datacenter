@@ -3,13 +3,14 @@
 import { aiDemand, CORE, DEF, GENRE, GENRES, MODES, PART, PARTS, PLACES, productSlots, projectSlots, SCOPES, type PartType } from '../shared/catalog.ts';
 import { goalsDone, LEVELS } from '../shared/campaign.ts';
 import { apply, freePort, placeProblem, Refused } from '../shared/commands.ts';
+import { promised, rentedNow } from '../shared/regulars.ts';
 import { CARD, SIZES, TYPES, wanted } from '../shared/lab.ts';
 import { ROCKETS, SWARM } from '../shared/orbit.ts';
 import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, rackSpec, tick } from '../shared/sim.ts';
 import type { CableKind, Command, Kind, Machine, Mode, Player, World } from '../shared/types.ts';
 
-export function autoplay(seed = 1, maxHours = 14, log = false, useLab = true) {
+export function autoplay(seed = 1, maxHours = 14, log = false, useLab = true, useRegulars = false) {
   const w = newWorld('Auto', seed), me: Player = { id: 'a', name: 'Auto', color: '#ffffff', face: 0, x: 0, z: 0, yaw: 0, pitch: 0, coffee: 0 };
   const times: number[] = [], goals: { level: number; text: string; at: number }[] = [], reached = new Set<string>(); let level = 1, win = false; const refused = new Map<string, number>();
   const wait = (s: number) => {
@@ -115,7 +116,7 @@ export function autoplay(seed = 1, maxHours = 14, log = false, useLab = true) {
       if ((w.level === 8 || (w.level >= 9 && w.model.gen < 4)) && i >= 6) return 'train';
       return 'build';
     };
-    for (const m of r) { const k = want(m); if (m.mode !== k && MODES.find(q => q.id === k)!.level <= w.level) act({ c: 'mode', id: m.id, mode: k }, 0.5); }
+    for (const m of r) { if (useRegulars && m.mode === 'rent') continue; const k = want(m); if (m.mode !== k && MODES.find(q => q.id === k)!.level <= w.level) act({ c: 'mode', id: m.id, mode: k }, 0.5); }
   }
   /** A player who trains models while waiting, and who picks the best answer two out of three times. */
   let labMoney = 0, guess = 0;
@@ -152,6 +153,10 @@ export function autoplay(seed = 1, maxHours = 14, log = false, useLab = true) {
       else if (w.swarm.sats >= SWARM) { if (!w.projects.some(p => p.type === 'mind')) act({ c: 'awaken' }, 3); }
       else if (!w.projects.some(p => p.type === 'sat')) act({ c: 'rocket', size: ROCKETS.findLastIndex(r => r.level <= w.level) + 1 }, 3);
     }
+    if (useRegulars) {
+      for (const q of [...w.regulars]) { if (q.terms === null) act({ c: 'sign', id: q.id, terms: 1 }, 5); else if (q.more ) act({ c: 'grow', id: q.id }, 3); }
+      for (let i = 0; i < 6 && rentedNow(w) < promised(w); i++) if (!act({ c: 'jobs', mode: 'rent', n: 1 }, 2)) break;
+    }
     if (w.level >= 8) jobs();
     if (w.level < 12 || w.projects.some(p => ['core', 'sat', 'mind'].includes(p.type))) grow();
     wait(3);
@@ -160,7 +165,7 @@ export function autoplay(seed = 1, maxHours = 14, log = false, useLab = true) {
 }
 
 if (process.argv[1]?.endsWith('autoplay.ts')) {
-  const t = Date.now(), r = autoplay(Number(process.argv[2] ?? 1), 14, true, process.argv[3] !== 'nolab');
+  const t = Date.now(), r = autoplay(Number(process.argv[2] ?? 1), 14, true, !process.argv.includes('nolab'), process.argv.includes('regulars'));
   console.log(r.win ? 'Campaign finished.' : `Stuck at level ${r.w.level}: ${LEVELS[r.w.level - 1].goals.map(g => `${g.text} ${Math.round(g.value(r.w))}/${g.target}`).join('; ')}`, `${Date.now() - t} ms`);
   console.log(`cash ${Math.round(r.w.money)} income ${r.w.income} compute ${r.w.compute} | ${r.w.lab.trained} models sold for ${Math.round(r.labMoney)}, best ${r.w.lab.best}`, Object.fromEntries(r.refused));
 }

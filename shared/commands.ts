@@ -1,13 +1,15 @@
 import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, nextUp, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
-import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
+import { andList, CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { acceptDeal } from './market.ts';
 import { labPick, labSell, labStart, labStop, labUse, SHARES } from './lab.ts';
 import { COUNTDOWN, MIND, ROCKETS, SWARM } from './orbit.ts';
 import { choosePerk, fx, study } from './research.ts';
 import { HATS } from './style.ts';
 import { planUpgrades } from './upgrade.ts';
-import { rackSpec, random, repairStep, type Emit } from './sim.ts';
+import { planCopy } from './copy.ts';
+import { endRegular, growRegular, signRegular } from './regulars.ts';
+import { rackSpec, random, repairStep, startUpdate, type Emit } from './sim.ts';
 import type { Cable, CableKind, Command, Machine, Player, Project, Vec2, World } from './types.ts';
 
 export class Refused extends Error {}
@@ -85,6 +87,30 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       w.machines.push(newMachine(w, c.kind, x, z, r)); emit({ type: 'toast', text: '', sound: 'place' });
       return;
     }
+    case 'copy': {
+      // The same rack again: frame, parts, job and cables, all in one go.
+      const m = rack(c.id), x = snap(c.x), z = snap(c.z), r = int(c.r, 0, 3), plan = planCopy(w, m, x, z, r);
+      if (plan.why) no(plan.why);
+      pay(w, plan.price);
+      const q = newMachine(w, m.kind, x, z, r); q.slots = [...m.slots!]; q.mode = m.mode; w.machines.push(q);
+      for (const wire of plan.wires) w.cables.push({ ...wire, id: w.nextId++, b: q.id });
+      emit({ type: 'toast', text: plan.open.length ? `The copy still needs ${andList(plan.open.map(k => ({ power: 'power', coolant: 'cooling', network: 'network' })[k]))}: no free socket is close enough. Add a splitter.` : '', sound: 'place' });
+      return;
+    }
+    case 'jobs': {
+      // Moves racks between Products and another job. Broken racks go last.
+      const mode = MODES.find(q => q.id === c.mode && q.id !== 'build') ?? no('Unknown job.'), n = int(c.n, -100, 100), from = n > 0 ? 'build' : mode.id;
+      unlock(w, mode.level);
+      const list = w.machines.filter(m => m.slots && (m.mode ?? 'build') === from).reverse().sort((a, b) => Number(!!a.fault) - Number(!!b.fault));
+      if (!list.length) no(n > 0 ? 'No rack is set to Products.' : `No rack is set to ${mode.name}.`);
+      for (const m of list.slice(0, Math.abs(n))) m.mode = n > 0 ? mode.id : 'build';
+      return;
+    }
+    case 'auto': w.auto.updates = c.updates === true; return;
+    case 'manual': { const t = w.products.find(q => q.id === c.id) ?? no('That product is gone.'); if (c.on === true) t.manual = true; else delete t.manual; return; }
+    case 'sign': { const why = signRegular(w, c.id, c.terms, me.name); if (why) no(why); emit({ type: 'good', text: `${me.name} signed ${w.regulars.find(q => q.id === c.id)!.name}. Set enough racks to Rental for them.`, sound: 'cash' }); return; }
+    case 'grow': { const why = growRegular(w, c.id); if (why) no(why); emit({ type: 'good', text: `${w.regulars.find(q => q.id === c.id)!.name} now uses more computing power, and pays for it.`, sound: 'cash' }); return; }
+    case 'endRegular': { const why = endRegular(w, c.id); if (why) no(why); return; }
     case 'order': {
       // Cheaper than having it delivered, but the players carry the crate to its place themselves.
       const d = Object.hasOwn(DEF, c.kind) ? DEF[c.kind] : no('Unknown machine.'), x = snap(c.x), z = snap(c.z), r = int(c.r, 0, 3);
@@ -252,11 +278,13 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       const t = w.products.find(q => q.id === c.id) ?? no('That product is gone.');
       if (w.projects.some(q => q.target === t.id)) no('An update is already in development.');
       if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
-      const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, viral: _w, copy: _c, model: _m, ...plan } = t;
-      w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35 * fx(w, 'patch', 0.6), done: 0, type: 'update', target: t.id, hot: false });
+      startUpdate(w, t);
       return;
     }
-    case 'cancel': { const i = w.projects.findIndex(q => q.id === c.id && !['core', 'sat', 'mind'].includes(q.type)); if (i < 0) no('That project cannot be stopped.'); w.projects.splice(i, 1); return; }
+    case 'cancel': { const i = w.projects.findIndex(q => q.id === c.id && !['core', 'sat', 'mind'].includes(q.type)); if (i < 0) no('That project cannot be stopped.');
+      // Developers do not start again what a player has stopped.
+      const t = w.projects[i].type === 'update' && w.auto.updates && w.products.find(q => q.id === w.projects[i].target); if (t) t.manual = true;
+      w.projects.splice(i, 1); return; }
     case 'retire': { const i = w.products.findIndex(q => q.id === c.id); if (i < 0) no('That product is gone.'); w.products.splice(i, 1); w.projects = w.projects.filter(q => q.target !== c.id); return; }
     case 'hire': {
       const m = find(c.id);
