@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEF, DEFS, GENRES, PARTS, PLACES } from '../shared/catalog.ts';
+import { LEVELS } from '../shared/campaign.ts';
+import { apply, placeProblem, Refused } from '../shared/commands.ts';
+import { applyPatch, Differ } from '../shared/diff.ts';
+import { productName } from '../shared/names.ts';
+import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
+import type { CableKind, Command, Player, World } from '../shared/types.ts';
+import { autoplay } from '../scripts/autoplay.ts';
+
+const quiet = () => {};
+const player = (id = 'a'): Player => ({ id, name: id, color: '#ffffff', face: 0, x: 0, z: 0, yaw: 0, pitch: 0, coffee: 0 });
+const run = (w: World, s: number) => { for (let i = 0; i < s * 4; i++) tick(w, 0.25, quiet); };
+function garage() {
+  const w = newWorld('Test', 5), me = player(), go = (c: Command) => apply(w, me, c, quiet);
+  go({ c: 'place', kind: 'rack1', x: 0, z: -2.5, r: 0 }); go({ c: 'place', kind: 'gen1', x: 3, z: -2.5, r: 0 }); go({ c: 'place', kind: 'cool1', x: 1.5, z: -2.5, r: 0 }); go({ c: 'place', kind: 'net1', x: -1.5, z: -2.5, r: 0 });
+  const [rack, gen, cool, net] = w.machines;
+  go({ c: 'fill', id: rack.id });
+  const wire = (id: number, kind: CableKind) => { go({ c: 'cstart', id, kind }); go({ c: 'cplug', id: rack.id }); };
+  return { w, me, go, rack, gen, cool, net, wire };
+}
+
+test('a rack only works with power, cooling and network', () => {
+  const g = garage();
+  run(g.w, 1); assert.equal(g.w.compute, 0);
+  g.wire(g.gen.id, 'power'); g.wire(g.cool.id, 'coolant'); run(g.w, 1); assert.equal(g.w.compute, 0);
+  g.wire(g.net.id, 'network'); run(g.w, 1); assert.ok(g.w.compute > 0); assert.equal(g.rack.s!.on, true);
+  g.go({ c: 'ccut', id: g.w.cables[0].id }); run(g.w, 1); assert.equal(g.w.compute, 0);
+});
+
+test('an overloaded generator slows racks down, blows a fuse and can be repaired', () => {
+  const g = garage(); for (const [m, k] of [[g.gen, 'power'], [g.cool, 'coolant'], [g.net, 'network']] as const) g.wire(m.id, k);
+  g.w.level = 10; g.w.money = 1e7;
+  for (let i = 0; i < 4; i++) g.go({ c: 'part', id: g.rack.id, slot: i, part: 'g6' });
+  g.go({ c: 'part', id: g.rack.id, slot: 7, part: 'p4' });
+  run(g.w, 2); assert.ok(g.rack.s!.p < 1 && g.rack.s!.p > 0);
+  run(g.w, 32); assert.equal(g.gen.fault?.type, 'fuse'); run(g.w, 1); assert.equal(g.w.compute, 0);
+  g.me.x = -4; g.me.z = 3; assert.throws(() => g.go({ c: 'repair', id: g.gen.id }), Refused);
+  g.me.x = 3; g.me.z = -1.5; for (let i = 0; i < 4; i++) g.go({ c: 'repair', id: g.gen.id });
+  assert.equal(g.gen.fault, undefined); assert.equal(g.w.counts.repairs, 1);
+});
+
+test('a friend can finish a cable that someone else dropped', () => {
+  const g = garage(), friend = player('b');
+  g.go({ c: 'cstart', id: g.gen.id, kind: 'power' }); g.go({ c: 'cpoint', x: 2, z: 0 }); g.go({ c: 'cdrop' });
+  const c = g.w.cables[0];
+  apply(g.w, friend, { c: 'cgrab', id: c.id }, quiet); assert.throws(() => g.go({ c: 'cgrab', id: c.id }), Refused);
+  apply(g.w, friend, { c: 'cplug', id: g.rack.id }, quiet); assert.equal(c.b, g.rack.id); assert.equal(c.holder, null);
+});
+
+test('moving to every bigger location keeps all progress in place', () => {
+  const g = garage(); for (const [m, k] of [[g.gen, 'power'], [g.cool, 'coolant'], [g.net, 'network']] as const) g.wire(m.id, k);
+  g.go({ c: 'develop', plan: { kind: 'game', genre: 'farm', audience: 1, price: 1, scope: 0, mix: [3, 5, 2], name: 'Farm' } }); run(g.w, 70);
+  assert.equal(g.w.products.length, 1); g.w.level = 10;
+  const keep = () => JSON.stringify([g.w.machines.map(m => [m.id, m.kind, m.x, m.z, m.r, m.slots]), g.w.cables, g.w.products, g.w.projects, g.w.model, g.w.coins, g.w.known, g.w.counts, g.w.earned, g.w.level]);
+  for (let i = 1; i < PLACES.length; i++) {
+    const before = keep(); g.w.money = PLACES[i].price + 123; g.go({ c: 'expand' });
+    assert.equal(g.w.location, i); assert.equal(keep(), before); assert.equal(g.w.money, 123);
+    for (const m of g.w.machines) assert.equal(placeProblem(g.w, m.kind, m.x, m.z, m.r, m.id), '');
+    const c = g.w.compute; run(g.w, 1); assert.equal(g.w.compute, c);
+  }
+});
+
+test('locations only grow, and anything that fits in one fits in the next', () => {
+  PLACES.slice(1).forEach((p, i) => { assert.ok(p.w > PLACES[i].w && p.d > PLACES[i].d && p.h >= PLACES[i].h); assert.equal(p.blocked.length, 0); });
+});
+
+test('bad requests are refused and change nothing', () => {
+  const g = garage(); run(g.w, 1);
+  const before = JSON.stringify(g.w);
+  const bad = [
+    { c: 'place', kind: 'gen4', x: 0, z: 0, r: 0 }, { c: 'place', kind: '__proto__', x: 0, z: 0, r: 0 }, { c: 'place', kind: 'rack1', x: NaN, z: 0, r: 0 }, { c: 'place', kind: 'rack1', x: 0, z: -2.5, r: 0 }, { c: 'place', kind: 'rack1', x: 99, z: 0, r: 0 },
+    { c: 'part', id: g.rack.id, slot: 0, part: 'c1' }, { c: 'part', id: g.rack.id, slot: 9, part: 'g1' }, { c: 'part', id: g.rack.id, slot: 0, part: 'g6' }, { c: 'sell', id: 999 }, { c: 'expand' }, { c: 'mode', id: g.rack.id, mode: 'ai' }, { c: 'nope' }, { c: 'cplug', id: 1 },
+    { c: 'develop', plan: null }, { c: 'develop', plan: { kind: 'game', genre: 'weather', mix: [3, 3, 4], scope: 0, audience: 0, price: 0 } }, { c: 'develop', plan: { kind: 'game', genre: 'farm', mix: [30, -10, -10], scope: 0, audience: 0, price: 0 } },
+  ] as unknown as Command[];
+  for (const c of bad) assert.throws(() => g.go(c), Refused, JSON.stringify(c));
+  assert.equal(JSON.stringify(g.w), before);
+});
+
+test('the best plan for every genre scores at least 90', () => {
+  const w = newWorld('x');
+  for (const g of GENRES) { assert.equal(g.mix.reduce((a, b) => a + b), 10); assert.ok(scoreOf(w, { kind: g.kind, genre: g.id, audience: g.audience, price: g.audience, scope: 0, mix: g.mix, name: '' }) >= 90, g.id); }
+});
+
+test('every genre has plenty of fitting names, and none repeats', () => {
+  for (const g of GENRES) { const taken: string[] = []; for (let i = 0; i < 60; i++) { const n = productName(g.id, taken, Math.random); assert.ok(n.length <= 24 && !taken.includes(n) && !/undefined|\d/.test(n), n); taken.push(n); } }
+});
+test('the update bar fills while income fades to half', () => {
+  const w = newWorld('T', 1); w.products.push({ id: 9, kind: 'app', genre: 'weather', audience: 1, price: 1, scope: 0, mix: [4, 5, 1], name: 'X', score: 90, review: '', peak: 100, age: 0, version: 1, income: 0 });
+  assert.equal(updateDue(w, w.products[0]).v, 0); while (updateDue(w, w.products[0]).v < 1) tick(w, 0.5, () => {}); assert.ok(Math.abs(w.products[0].income - 50) < 1);
+});
+
+test('patches bring a copy exactly up to date', () => {
+  const g = garage(), copy = JSON.parse(JSON.stringify(g.w)) as World, d = new Differ(); d.patch(g.w);
+  const sync = () => { const p = d.patch(g.w); if (p) applyPatch(copy, JSON.parse(JSON.stringify(p))); assert.deepEqual(copy, JSON.parse(JSON.stringify(g.w))); };
+  g.wire(g.gen.id, 'power'); sync(); run(g.w, 3); sync(); g.go({ c: 'sell', id: g.cool.id }); sync(); g.go({ c: 'move', id: g.gen.id, x: 2, z: 0, r: 1 }); sync(); assert.equal(d.patch(g.w), null);
+});
+
+test('everything in the shop unlocks during the campaign', () => { for (const x of [...PARTS, ...DEFS]) assert.ok(x.level >= 1 && x.level <= LEVELS.length); assert.ok(DEF.core); });
+
+test('the whole campaign can be finished in a sensible time', () => {
+  const r = autoplay(4, 9); assert.ok(r.win, `stuck at level ${r.w.level}`);
+  const h = r.w.clock / 3600; assert.ok(h > 3 && h < 8, `took ${h} hours`);
+});

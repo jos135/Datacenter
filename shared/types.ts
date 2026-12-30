@@ -1,0 +1,51 @@
+export type CableKind = 'power' | 'coolant' | 'network';
+export type Mode = 'build' | 'rent' | 'mine' | 'train' | 'ai';
+export type Role = 'technician' | 'developer' | 'marketer' | 'drone';
+export type Kind = 'app' | 'game' | 'saas';
+export type Vec2 = [number, number];
+
+/** Values the server works out every tick. */
+export interface Status { on: boolean; out: number; kw: number; p: number; c: number; n: number; load: number; cap: number }
+export interface Fault { type: string; step: number; age: number }
+export interface Machine {
+  id: number; kind: string; x: number; z: number; r: number;
+  slots?: (string | null)[]; mode?: Mode; worker?: { role: Role; name: string };
+  fault?: Fault; heat?: number; s?: Status;
+}
+export interface Cable { id: number; kind: CableKind; a: number; pa: number; b: number | null; pb: number; pts: Vec2[]; holder: string | null }
+export interface Plan { kind: Kind; genre: string; audience: number; price: number; scope: number; mix: [number, number, number]; name: string }
+export interface Project extends Plan { id: number; work: number; done: number; type: 'new' | 'update' | 'core'; target?: number; hot: boolean }
+export interface Product extends Plan { id: number; score: number; review: string; peak: number; age: number; version: number; income: number }
+export interface Helper { id: number; x: number; z: number; job: number | null; wait: number }
+export interface World {
+  v: 1; name: string; seed: number; clock: number; nextId: number;
+  money: number; earned: number; income: number; costs: number; compute: number;
+  level: number; location: number; finished: boolean;
+  machines: Machine[]; cables: Cable[]; projects: Project[]; products: Product[]; helpers: Helper[];
+  trend: { kind: Kind; genre: string; left: number };
+  known: Record<string, { mix: boolean; audience: boolean }>;
+  counts: { launches: Record<Kind, number>; biggest: number; best: number; updates: number; repairs: number; streak: number };
+  coins: number; coinPrice: number; coinHistory: number[];
+  model: { gen: number; done: number }; ai: { open: boolean; users: number };
+  core: { stage: number }; nextFault: number;
+}
+export interface Player { id: string; name: string; color: string; face: number; x: number; z: number; yaw: number; pitch: number; coffee: number }
+export type GameEvent = { type: 'toast' | 'good' | 'bad' | 'level' | 'win'; text: string; sound?: string; to?: string };
+
+export type Command =
+  | { c: 'place'; kind: string; x: number; z: number; r: number }
+  | { c: 'move'; id: number; x: number; z: number; r: number }
+  | { c: 'sell'; id: number }
+  | { c: 'part'; id: number; slot: number; part: string | null }
+  | { c: 'fill'; id: number }
+  | { c: 'mode'; id: number; mode: Mode }
+  | { c: 'modeAll'; mode: Mode }
+  | { c: 'cstart'; id: number; kind: CableKind }
+  | { c: 'cpoint'; x: number; z: number }
+  | { c: 'cundo' } | { c: 'cdrop' }
+  | { c: 'cplug'; id: number } | { c: 'cgrab'; id: number } | { c: 'ccut'; id: number }
+  | { c: 'develop'; plan: Plan }
+  | { c: 'cancel'; id: number } | { c: 'update'; id: number } | { c: 'retire'; id: number }
+  | { c: 'hire'; id: number; role: Role } | { c: 'fire'; id: number }
+  | { c: 'expand' } | { c: 'sellCoins' } | { c: 'openAi' } | { c: 'core' }
+  | { c: 'coffee'; id: number } | { c: 'repair'; id: number };

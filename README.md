@@ -1,14 +1,43 @@
 # Garage to Gigawatt
 
-A co-op data center tycoon game for the browser. Friends start with one rack in a garage and grow it together.
+A co-op data center tycoon game for the browser. Up to four friends share one company, start with one rack in a garage and grow it into a gigawatt campus.
 
-Status: graphics test. You can walk around the garage and open a rack; building, money and multiplayer are not there yet.
+## Play on Windows
 
-    cd client
+1. Install [Node.js](https://nodejs.org) 22.18 or newer.
+2. Get this repository: on GitHub choose **Code > Download ZIP** and unpack it, or use `git clone`.
+3. Double-click `start.bat`. The first start installs and builds the game. Keep the window open while you play.
+4. Open the address it prints. The invite code is in `config.json`.
+
+To let friends join over the internet, follow [deploy/README.md](deploy/README.md).
+
+Companies are saved in the `saves` folder, with backups. Copy that folder to move them to another PC. A company pauses when nobody is online.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| W A S D, mouse | Walk and look |
+| E | Open what you look at; hold to repair |
+| C | Pull a cable from what you look at, lay it on the floor and connect it. On a rack, press it again to switch between power, coolant and network. You can also hold C and let go on the other machine |
+| 1, 2, 3 | Shortcuts for power, coolant and network |
+| G | Move a machine |
+| B | Shop |
+| Tab | Mission Board: campaign, products, racks, expansion |
+
+## Develop
+
     npm install
-    npm run dev      # play while editing
-    npm run build    # makes one file, client/dist/index.html
+    npm run dev         # the page only, with solo mode
+    npm run build       # one file, dist/index.html
+    npm start           # the game server
+    npm test            # rules and server
+    npm run typecheck
+    npm run balance     # plays the whole campaign automatically
 
-- `client/src/world`: the room, machines, cables and workers. All art is made in code.
-- `client/scripts/shots.mjs`: screenshots of the built client (needs Playwright).
-- `deploy`: the Caddy config and steps for hosting at home.
+`npm run playtest` plays with two real browsers and needs Playwright.
+
+- `shared`: the rules, campaign and prices. The server and solo mode use the same code.
+- `server`: multiplayer, invite code and saves.
+- `client`: the 3D world and menus. All art and sound is made in code.
+- `deploy`: Caddy config and steps for hosting at home.
