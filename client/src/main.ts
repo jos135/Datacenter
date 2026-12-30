@@ -4,7 +4,7 @@ import { LEVELS } from '../../shared/campaign.ts';
 import { apply } from '../../shared/commands.ts';
 import { CRISES, spiritBoost } from '../../shared/crew.ts';
 import { dealText } from '../../shared/market.ts';
-import { knows, perkChoice, TOPICS } from '../../shared/research.ts';
+import { knows, TOPICS } from '../../shared/research.ts';
 import { applyPatch } from '../../shared/diff.ts';
 import { newWorld, tick } from '../../shared/sim.ts';
 import type { ToClient } from '../../shared/room.ts';
@@ -12,11 +12,14 @@ import type { CableKind, Command, GameEvent, Kind, Player, World } from '../../s
 import { Controls, type Ui } from './controls';
 import { big, cash, clock, cmd, esc, game, me } from './game';
 import { hasServer, Online, playSolo, soloSave, store, type Company, type Handlers, type Look } from './net';
-import { muted, play, setHum, setMuted, wake } from './sound';
+import { play, setHum, setVolume, wake } from './sound';
+import { prefs, RANGES, setPref, type Prefs } from './prefs';
+import { keys, settings } from './ui/settings';
+import { advise, type Advice } from '../../shared/advice.ts';
 import { morph } from './ui/morph';
 import { board, choice, dealBar, newLogo, orbit, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { logo } from './ui/logo';
-import { music, musicOn, setMusic } from './music';
+import { music } from './music';
 import { guide, GUIDE_STEPS, type Hint } from '../../shared/guide.ts';
 import { daylight, hour } from '../../shared/style.ts';
 import { View } from './view';
@@ -55,7 +58,7 @@ const todo: Record<string, (a: string) => void> = {
   develop: () => { cmd({ c: 'develop', plan: choice.plan }); choice.plan = { ...choice.plan, mix: [...choice.plan.mix], name: '' }; choice.typed = false; (document.activeElement as HTMLElement | null)?.blur(); },
   cancel: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'cancel', id }); choice.cancel = 0; } else choice.cancel = id; },
   retire: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'retire', id }); choice.cancel = 0; } else choice.cancel = id; },
-  quality: () => view.quality(!view.high), mute: () => setMuted(!muted), music: () => setMusic(!musicOn), guide: () => { choice.guide = !choice.guide; store.set('g2g-guide', choice.guide ? '1' : '0'); hud(); }, leave: () => leave(),
+  menuTab: a => { choice.menu = a; }, guide: () => { choice.guide = !choice.guide; store.set('g2g-guide', choice.guide ? '1' : '0'); hud(); }, leave: () => leave(),
 };
 document.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-do]'); if (!b || (b as HTMLButtonElement).disabled) return;
@@ -64,6 +67,18 @@ document.addEventListener('click', e => {
 $('panel').addEventListener('pointerdown', e => { pressing = true; if (e.target === $('panel')) ui.close(); });
 addEventListener('pointerup', () => { pressing = false; }); addEventListener('pointercancel', () => { pressing = false; });
 $('panel').addEventListener('input', e => { if ((e.target as HTMLElement).id === 'pname') { choice.plan.name = (e.target as HTMLInputElement).value; choice.typed = !!choice.plan.name; } });
+
+// ---------- Settings, in the main menu and while playing ----------
+function applyPrefs() { setVolume(); view.setFov(prefs.fov); $('fps').hidden = !prefs.fps; }
+document.addEventListener('input', e => {
+  const i = e.target as HTMLInputElement, k = i.dataset.pref as keyof typeof RANGES | undefined; if (!k) return;
+  setPref(k, Number(i.value)); i.nextElementSibling!.textContent = `${i.value}${RANGES[k][4]}`; applyPrefs();
+});
+document.addEventListener('change', e => { if ((e.target as HTMLElement).dataset.pref === 'sound') { wake(); play('plug'); } });
+document.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-set]'); if (!b) return; const on = !!b.dataset.v;
+  if (b.dataset.set === 'high') view.quality(on); else setPref(b.dataset.set as 'flip' & keyof Prefs, on); applyPrefs(); play('click'); if (open) draw(true); else if (!$('start').hidden) start();
+});
 
 // ---------- Chat ----------
 const say = (from: string, color: string, text: string) => { const el = document.createElement('div'); el.innerHTML = `<b style="color:${esc(color)}">${esc(from)}</b> ${esc(text)}`; $('chatlog').append(el); while ($('chatlog').children.length > 6) $('chatlog').firstChild!.remove(); setTimeout(() => el.remove(), 14000); };
@@ -123,26 +138,36 @@ function demo() {
 // ---------- Start screen ----------
 const COLORS = ['#f4672f', '#2f9be8', '#9ad13c', '#e8476f', '#8f6be8', '#f2b01e', '#2bb5a6', '#e9ebe8'];
 const look: Look = { name: '', color: COLORS[1], face: 0, ...(() => { try { return JSON.parse(store.get('g2g-look') ?? '{}'); } catch { return {}; } })() };
-let link: Online | null = null, companies: Company[] | null = null, server = false, note = '', fresh = false, naming = '', code = store.get('g2g-code') ?? '';
+let link: Online | null = null, companies: Company[] | null = null, server = false, note = '', naming = '', code = store.get('g2g-code') ?? '';
+/** The page of the main menu, and what to do once the player has a name. */
+let page = 'main', then = '';
 function start() {
   const s = $('start'), solo = soloSave(), b = (d: string, label: string, cls = '', a = '') => `<button data-s="${d}" data-a="${esc(a)}" class="${cls}">${label}</button>`;
-  const you = `<label for="who">Your name</label><input id="who" maxlength="16" value="${esc(look.name)}" autocomplete="nickname"><label>Your robot</label><div class="colors">${COLORS.map((c, i) => `<button data-s="color" data-a="${c}" class="${c === look.color ? 'on' : ''}" style="background:${c}" aria-label="Color ${i + 1}"></button>`).join('')}</div><div class="pick" style="margin-top:10px">${FACES.map((f, i) => b('face', f, i === look.face ? 'on' : '', String(i))).join('')}</div>`;
-  const list = companies && `<h3>Choose a company</h3>${companies.map(c => `<div class="row"><div><strong>${esc(c.name)}</strong><br><small>Level ${c.level}, ${c.hours} hours${c.players ? `, ${c.players} playing now` : ''}</small></div>${b('join', c.players >= 4 ? 'Full' : 'Play', 'main', c.id)}</div>`).join('') || '<p>There are none yet.</p>'}<label for="cname">Or start a new one</label><div style="display:flex;gap:8px"><input id="cname" maxlength="30" placeholder="Company name" value="${esc(naming)}">${b('create', 'Start')}</div><div style="margin-top:8px">${b('full', 'Start with a full campus')}</div>`;
-  const online = server ? (list || `<label for="code">Invite code</label><input id="code" value="${esc(code)}" autocomplete="off" spellcheck="false"><div class="go">${b('enter', 'Play with friends', 'main')}</div>`) : '';
-  morph(s, `<div class="card"><h1>Garage to Gigawatt</h1><p style="margin-top:8px">Build a data center together, from one rack to a gigawatt.</p>${you}${online}<div class="go">${solo ? b('solo', `Continue solo, level ${solo.level}`, server ? '' : 'main') : ''}${b('fresh', fresh ? 'Really start over? The old solo company is lost' : solo ? 'New solo company' : 'Play solo in this browser', fresh ? 'warn' : solo || server ? '' : 'main')}${b('example', 'Visit the example campus')}</div>${note ? `<p class="err" style="margin-top:12px" role="alert">${esc(note)}</p>` : ''}</div>`);
+  const item = (d: string, name: string, about: string, cls = '', a = '') => b(d, `<strong>${name}</strong><small>${about}</small>`, `item ${cls}`, a), top = (title: string) => `<header>${b('page', 'Back', '', 'main')}<h2>${title}</h2></header>`;
+  const robot = `<label for="who">Your name</label><input id="who" maxlength="16" value="${esc(look.name)}" autocomplete="nickname" placeholder="Name"><label>Color</label><div class="colors">${COLORS.map((c, i) => `<button data-s="color" data-a="${c}" class="${c === look.color ? 'on' : ''}" style="background:${c}" aria-label="Color ${i + 1}"></button>`).join('')}</div><label>Face</label><div class="pick">${FACES.map((f, i) => b('face', f, i === look.face ? 'on' : '', String(i))).join('')}</div><div class="go">${b('named', then ? 'Continue' : 'Done', 'main')}</div>`;
+  const lobby = companies && `<h3>Choose a company</h3>${companies.map(c => `<div class="row"><div><strong>${esc(c.name)}</strong><br><small>Level ${c.level}, ${c.hours} hours${c.players ? `, ${c.players} playing now` : ''}</small></div>${b('join', c.players >= 4 ? 'Full' : 'Play', 'main', c.id)}</div>`).join('') || '<p>There are none yet.</p>'}<label for="cname">Or start a new one</label><div class="name"><input id="cname" maxlength="30" placeholder="Company name" value="${esc(naming)}">${b('create', 'Start')}</div><div style="margin-top:8px">${b('full', 'Start with a full campus')}</div>`;
+  const friends = server ? lobby || `<p>Everyone who has the invite code can join, up to four players in one company.</p><label for="code">Invite code</label><input id="code" value="${esc(code)}" autocomplete="off" spellcheck="false"><div class="go">${b('enter', 'Connect', 'main')}</div>` : '<p>Playing together needs a game server on one of your computers.</p><ol><li>One of you starts <b>start.bat</b> on a Windows PC.</li><li>Everyone opens the address of that PC in the browser.</li><li>Enter the invite code that the server shows.</li></ol><p><small>This page did not come from a game server, so here you can only play alone.</small></p>';
+  const main = `<h1>Garage to Gigawatt</h1><p class="sub">Build a data center together, from one rack to a swarm of satellites.</p><nav class="menu">${solo ? item('solo', 'Continue', `Level ${solo.level}: ${LEVELS[solo.level - 1].name}, ${cash(solo.money)}`, 'main') : ''}${server ? item('page', 'Play with friends', 'Join or start a company on this server', solo ? '' : 'main', 'friends') : ''}${item(solo ? 'page' : 'fresh', 'New company', 'Start alone in an empty garage', solo || server ? '' : 'main', 'fresh')}${server ? '' : item('page', 'Play with friends', 'How to play together', '', 'friends')}${item('example', 'Example campus', 'Walk around in a finished data center')}</nav><div class="pick low">${b('page', `Your robot${look.name ? `: ${esc(look.name)}` : ''}`, '', 'robot')}${b('page', 'Settings', '', 'settings')}${b('page', 'Controls', '', 'controls')}</div>`;
+  const body = page === 'friends' ? top('Play with friends') + friends : page === 'robot' ? top('Your robot') + robot : page === 'settings' ? top('Settings') + settings(view.high) : page === 'controls' ? top('Controls') + keys() : page === 'fresh' ? `${top('New company')}<p>You already have a solo company at level ${solo?.level}. Starting a new one removes it for good.</p><div class="go">${b('fresh', 'Remove it and start over', 'warn')}${b('page', 'Keep my company', 'main', 'main')}</div>` : main;
+  s.className = page; morph(s, `<div class="card">${body}${note ? `<p class="err" style="margin-top:12px" role="alert">${esc(note)}</p>` : ''}</div>`);
 }
+const go = (p: string) => { page = p; note = ''; start(); $('start').scrollTo(0, 0); $('start').querySelector<HTMLElement>(p === 'robot' ? '#who' : p === 'friends' ? '#code, #cname' : '.main, button')?.focus({ preventScroll: true }); };
+/** A new player first gets a name and a robot, then goes on. */
+const named = (what: string) => { if (look.name.trim()) return true; then = what; go('robot'); return false; };
 const create = (example: boolean) => { if (!naming.trim()) { note = 'Give the company a name.'; return; } keepLook(); game.link = link; link!.join({ create: naming, example }, look); };
 const keepLook = () => { look.name = look.name.trim() || 'Player'; store.set('g2g-look', JSON.stringify(look)); };
-const handlers: Handlers = { lobby: c => { companies = c; note = ''; store.set('g2g-code', code); start(); }, error: t => { if (game.world) ui.toast(t, 'bad'); else { note = t; if (!companies) { link?.close(); link = null; } start(); } }, message, state: s => { $('lost').hidden = s === 'back'; if (s === 'gone') $('lost').textContent = 'The game server is gone. Reload the page to try again.'; } };
+const handlers: Handlers = { lobby: c => { companies = c; note = ''; store.set('g2g-code', code); if (!game.world) start(); }, error: t => { if (game.world) ui.toast(t, 'bad'); else { note = t; if (!companies) { link?.close(); link = null; } start(); } }, message, state: s => { $('lost').hidden = s === 'back'; if (s === 'gone') $('lost').textContent = 'The game server is gone. Reload the page to try again.'; } };
 const starts: Record<string, (a: string) => void> = {
+  page: a => { then = ''; go(a); if (a === 'friends') named('friends'); }, named: () => { keepLook(); const t = then; then = ''; go('main'); if (t === 'friends') go('friends'); else if (t) starts[t](''); },
   color: a => { look.color = a; }, face: a => { look.face = Number(a); },
   enter: () => { note = 'Connecting...'; link?.close(); link = new Online(code, handlers); },
   join: a => { keepLook(); game.link = link; link!.join({ id: a }, look); }, create: () => create(false), full: () => create(true),
-  solo: () => { keepLook(); link?.close(); game.link = playSolo(look, 'saved', message); }, example: () => { keepLook(); link?.close(); game.link = playSolo(look, 'example', message); }, fresh: () => { if (soloSave() && !fresh) { fresh = true; return; } keepLook(); link?.close(); game.link = playSolo(look, 'fresh', message); },
+  solo: () => { if (!named('solo')) return; keepLook(); link?.close(); game.link = playSolo(look, 'saved', message); }, example: () => { if (!named('example')) return; keepLook(); link?.close(); game.link = playSolo(look, 'example', message); }, fresh: () => { if (!named('fresh')) return; keepLook(); link?.close(); game.link = playSolo(look, 'fresh', message); },
 };
 $('start').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-s]'); if (!b) return; wake(); note = ''; starts[b.dataset.s!](b.dataset.a ?? ''); if (!$('start').hidden) start(); });
 $('start').addEventListener('input', e => { const i = e.target as HTMLInputElement; if (i.id === 'who') look.name = i.value; if (i.id === 'code') code = i.value; if (i.id === 'cname') naming = i.value; });
-$('start').addEventListener('keydown', e => { const id = (e.target as HTMLElement).id; if (e.key !== 'Enter') return; if (id === 'code') starts.enter(''); if (id === 'cname') starts.create(''); });
+$('start').addEventListener('keydown', e => { const id = (e.target as HTMLElement).id; if (e.key !== 'Enter') return; if (id === 'code') starts.enter(''); if (id === 'cname') starts.create(''); if (id === 'who') starts.named(''); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('start').hidden && page !== 'main') { then = ''; go('main'); } });
 function leave() { game.link?.close(); location.reload(); }
 
 // ---------- HUD ----------
@@ -160,18 +185,19 @@ function tags() {
 }
 const html = (id: string, text: string) => { const el = $(id); if (el.dataset.h !== text) { el.dataset.h = text; morph(el, text); } };
 // The guided start: one step at a time, an arrow above the machine to walk to and a bright edge around the right button.
-let hint: Hint | null = null; const edge = document.createElement('style'); document.head.append(edge);
+let hint: Hint | null = null, tip: Advice | null = null; const edge = document.createElement('style'); document.head.append(edge);
 function showGuide(w: World) {
   hint = choice.guide && !w.crisis && !controls.placing ? guide(w, game.you) : null; $('guide').hidden = !hint || !!open;
   const pick = hint?.item ? `[data-do=place][data-a="${hint.item}"],[data-do=shop][data-a="${DEF[hint.item].group}"]:not(.on)` : hint?.tab ? `[data-do=tab][data-a=${hint.tab}]:not(.on)` : ''; const css = pick && `:is(${pick}){outline:3px solid var(--cyan);outline-offset:2px}`;
   if (edge.textContent !== css) edge.textContent = css;
+  tip = choice.guide && !hint ? advise(w) : null;
   if (hint) html('guide', `<small>Step ${hint.step} of ${GUIDE_STEPS}</small><strong>${hint.title}</strong><p>${hint.text}</p>`);
 }
-function guideMark(t: number) { const m = hint?.at && !open ? game.world!.machines.find(q => q.id === hint!.at) : undefined, el = $('guidemark'); el.hidden = !m; if (m) pin(el, m.x, DEF[m.kind].h + 0.3 + Math.abs(Math.sin(t * 3)) * 0.15, m.z); }
+function guideMark(t: number) { const at = hint?.at ?? (controls.placing || hint ? undefined : tip?.at), m = at && !open ? game.world!.machines.find(q => q.id === at) : undefined, el = $('guidemark'); el.hidden = !m; if (m) pin(el, m.x, DEF[m.kind].h + 0.3 + Math.abs(Math.sin(t * 3)) * 0.15, m.z); }
 function hud() {
   showGuide(game.world!);
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
-  html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}${w.deals.filter(d => d.on).map(d => `<div class="goal deal"><span>${clock(d.left)}</span>${esc(d.client)}<small>${dealText(d)}</small>${dealBar(d)}</div>`).join('')}${w.deals.some(d => !d.on) ? '<div class="goal deal"><small>A big customer is waiting on the Market tab.</small></div>' : ''}${w.level > 1 && perkChoice(w) >= 0 ? '<div class="goal deal"><small>Choose a perk for your company on the Research tab.</small></div>' : w.level > 1 && TOPICS.some(q => q.level <= w.level && q.cost <= w.research.points && !knows(w, q.id) && (!q.needs || knows(w, q.needs))) ? '<div class="goal deal"><small>You have enough ideas for new research.</small></div>' : ''}`);
+  html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}${w.deals.filter(d => d.on).map(d => `<div class="goal deal"><span>${clock(d.left)}</span>${esc(d.client)}<small>${dealText(d)}</small>${dealBar(d)}</div>`).join('')}${w.deals.some(d => !d.on) ? '<div class="goal deal"><small>A big customer is waiting on the Market tab.</small></div>' : ''}${tip ? `<div class="goal tip"><b>Tip</b> ${esc(tip.text)}</div>` : w.level > 1 && TOPICS.some(q => q.level <= w.level && q.cost <= w.research.points && !knows(w, q.id) && (!q.needs || knows(w, q.needs))) ? '<div class="goal deal"><small>You have enough ideas for new research.</small></div>' : ''}`);
   html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span><span class="card">${String(Math.floor(hour(w) * 24)).padStart(2, '0')}:${String(Math.floor(hour(w) * 144 % 6) * 10).padStart(2, '0')}</span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
   const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => Number(!!(b.viral || b.copy)) - Number(!!(a.viral || a.copy)) || b.age - a.age).slice(0, 4);
   html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${['core', 'sat', 'mind'].includes(p.type) ? '' : logo(p.genre, p.logo, 20)}${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''} ${p.viral ? 'viral' : p.copy ? 'copied' : ''}"><span>${p.viral ? `Viral ${clock(p.viral)}` : p.copy ? 'Copied, update!' : u.text}</span>${logo(p.genre, p.logo, 20)}<b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
@@ -201,7 +227,7 @@ view.renderer.setAnimationLoop(() => {
   view.render(t, dt);
   frames++; since += real; if (since > 1) { $('fps').textContent = `${Math.round(frames / since)} fps`; frames = 0; since = 0; }
 });
-view.demo = demo(); start(); void hasServer().then(ok => { server = ok; if (ok && !$('start').hidden) start(); });
+view.demo = demo(); applyPrefs(); start(); void hasServer().then(ok => { server = ok; if (ok && !$('start').hidden) start(); });
 
 // Lets the automated checks look at the game and take pictures.
 Object.assign(window, { g2g: { game, controls, view, ui, choice, cmd } });

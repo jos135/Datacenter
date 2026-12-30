@@ -43,9 +43,9 @@ export const DEFS: Def[] = [
   m('gen2', 'Twin generator', 'Power', 'source', 7500, 4, 2, 1, 1.7, 'Gives 24 kW.', { feeds: 'power', capacity: 24, ports: 3, fault: 'fuse' }),
   m('gen6', 'Gas turbine', 'Power', 'source', 32000, 6, 2.6, 1.2, 1.8, 'Gives 60 kW.', { feeds: 'power', capacity: 60, ports: 3, fault: 'fuse' }),
   m('gen3', 'Grid transformer', 'Power', 'source', 90000, 7, 2, 1.4, 2.2, 'Gives 120 kW.', { feeds: 'power', capacity: 120, ports: 4, fault: 'fuse' }),
-  m('gen7', 'Substation', 'Power', 'source', 500000, 9, 2.8, 1.8, 2.6, 'Gives 350 kW.', { feeds: 'power', capacity: 350, ports: 5, fault: 'fuse' }),
-  m('gen4', 'Pocket reactor', 'Power', 'source', 2500000, 10, 2.6, 2.6, 3, 'Gives 900 kW.', { feeds: 'power', capacity: 900, ports: 6, fault: 'fuse' }),
-  m('gen8', 'Twin reactor', 'Power', 'source', 8000000, 11, 4.4, 2.6, 3.2, 'Gives 2,500 kW.', { feeds: 'power', capacity: 2500, ports: 8, fault: 'fuse' }),
+  m('gen7', 'Substation', 'Power', 'source', 270000, 9, 2.8, 1.8, 2.6, 'Gives 350 kW.', { feeds: 'power', capacity: 350, ports: 5, fault: 'fuse' }),
+  m('gen4', 'Pocket reactor', 'Power', 'source', 900000, 10, 2.6, 2.6, 3, 'Gives 900 kW.', { feeds: 'power', capacity: 900, ports: 6, fault: 'fuse' }),
+  m('gen8', 'Twin reactor', 'Power', 'source', 2200000, 11, 4.4, 2.6, 3.2, 'Gives 2,500 kW.', { feeds: 'power', capacity: 2500, ports: 8, fault: 'fuse' }),
   m('hubp', 'Power strip', 'Power', 'hub', 80, 1, 0.8, 0.3, 0.2, 'Splits power over six sockets.', { feeds: 'power', ports: 6, solid: false }),
   m('hubp2', 'Power panel', 'Power', 'hub', 900, 5, 1.5, 0.3, 0.2, 'A splitter. One line in, 11 out.', { feeds: 'power', ports: 12, solid: false }),
   m('hubp3', 'Busbar', 'Power', 'hub', 25000, 9, 2.6, 0.3, 0.2, 'A splitter. One line in, 19 out.', { feeds: 'power', ports: 20, solid: false }),
@@ -57,9 +57,9 @@ export const DEFS: Def[] = [
   m('cool2', 'Twin chiller', 'Cooling', 'source', 6500, 4, 1.5, 0.9, 1.8, 'Cools 24 kW.', { feeds: 'coolant', capacity: 24, ports: 3, fault: 'leak' }),
   m('cool6', 'Long chiller', 'Cooling', 'source', 28000, 6, 2.6, 1.1, 1.7, 'Cools 60 kW.', { feeds: 'coolant', capacity: 60, ports: 3, fault: 'leak' }),
   m('cool3', 'Fan chiller', 'Cooling', 'source', 80000, 7, 1.8, 1.8, 2, 'Cools 120 kW.', { feeds: 'coolant', capacity: 120, ports: 4, fault: 'leak' }),
-  m('cool7', 'Ice plant', 'Cooling', 'source', 450000, 9, 2.8, 1.8, 2.6, 'Cools 350 kW.', { feeds: 'coolant', capacity: 350, ports: 5, fault: 'leak' }),
-  m('cool4', 'Cooling tower', 'Cooling', 'source', 2200000, 10, 2.6, 2.6, 3, 'Cools 900 kW.', { feeds: 'coolant', capacity: 900, ports: 6, fault: 'leak' }),
-  m('cool8', 'Deep lake cooler', 'Cooling', 'source', 7000000, 11, 4.4, 2.6, 3.2, 'Cools 2,500 kW.', { feeds: 'coolant', capacity: 2500, ports: 8, fault: 'leak' }),
+  m('cool7', 'Ice plant', 'Cooling', 'source', 240000, 9, 2.8, 1.8, 2.6, 'Cools 350 kW.', { feeds: 'coolant', capacity: 350, ports: 5, fault: 'leak' }),
+  m('cool4', 'Cooling tower', 'Cooling', 'source', 800000, 10, 2.6, 2.6, 3, 'Cools 900 kW.', { feeds: 'coolant', capacity: 900, ports: 6, fault: 'leak' }),
+  m('cool8', 'Deep lake cooler', 'Cooling', 'source', 1900000, 11, 4.4, 2.6, 3.2, 'Cools 2,500 kW.', { feeds: 'coolant', capacity: 2500, ports: 8, fault: 'leak' }),
   m('hubc', 'Coolant manifold', 'Cooling', 'hub', 120, 1, 0.8, 0.3, 0.2, 'Splits coolant over six couplings.', { feeds: 'coolant', ports: 6, solid: false }),
   m('hubc2', 'Wide manifold', 'Cooling', 'hub', 1000, 5, 1.5, 0.3, 0.2, 'A splitter. One line in, 11 out.', { feeds: 'coolant', ports: 12, solid: false }),
   m('hubc3', 'Coolant trunk', 'Cooling', 'hub', 28000, 9, 2.6, 0.3, 0.2, 'A splitter. One line in, 19 out.', { feeds: 'coolant', ports: 20, solid: false }),
@@ -71,7 +71,7 @@ export const DEFS: Def[] = [
   m('net2', 'Fiber cabinet', 'Network', 'source', 6000, 4, 0.7, 0.6, 1.7, 'Connects 16 racks.', { feeds: 'network', capacity: 16, ports: 3, fault: 'drop' }),
   m('net5', 'Fiber exchange', 'Network', 'source', 35000, 6, 1.2, 0.7, 1.9, 'Connects 40 racks.', { feeds: 'network', capacity: 40, ports: 4, fault: 'drop' }),
   m('net3', 'Backbone node', 'Network', 'source', 150000, 7, 1, 0.8, 2.1, 'Connects 80 racks.', { feeds: 'network', capacity: 80, ports: 6, fault: 'drop' }),
-  m('net6', 'Satellite uplink', 'Network', 'source', 1500000, 10, 2, 2, 3, 'Connects 240 racks.', { feeds: 'network', capacity: 240, ports: 8, fault: 'drop' }),
+  m('net6', 'Satellite uplink', 'Network', 'source', 600000, 10, 2, 2, 3, 'Connects 400 racks.', { feeds: 'network', capacity: 400, ports: 8, fault: 'drop' }),
   m('hubn', 'Network switch', 'Network', 'hub', 100, 1, 0.8, 0.3, 0.2, 'Splits network over six ports.', { feeds: 'network', ports: 6, solid: false }),
   m('hubn2', 'Wide switch', 'Network', 'hub', 800, 5, 1.5, 0.3, 0.2, 'A splitter. One line in, 11 out.', { feeds: 'network', ports: 12, solid: false }),
   m('hubn3', 'Core switch', 'Network', 'hub', 22000, 9, 2.6, 0.3, 0.2, 'A splitter. One line in, 19 out.', { feeds: 'network', ports: 20, solid: false }),
@@ -167,8 +167,8 @@ export const productSlots = (level: number) => 6 + Math.floor(level / 2);
 export const modelWork = (gen: number) => 40000 * 4 ** gen;
 export const aiDemand = (gen: number) => (gen ? 520 * 2.5 ** (gen - 1) : 0);
 export const CORE = [
-  { name: 'Foundation', price: 6e6, work: 8e6 }, { name: 'Magnet ring', price: 12e6, work: 16e6 },
-  { name: 'Plasma chamber', price: 22e6, work: 32e6 }, { name: 'First light', price: 40e6, work: 60e6 },
+  { name: 'Foundation', price: 5e6, work: 8e6 }, { name: 'Magnet ring', price: 9e6, work: 16e6 },
+  { name: 'Plasma chamber', price: 14e6, work: 30e6 }, { name: 'First light', price: 22e6, work: 50e6 },
 ];
 
 // ---------- Geometry shared by the rules and the 3D view ----------

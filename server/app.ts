@@ -10,7 +10,7 @@ import { Saves, slug } from './saves.ts';
 
 export interface Options { page: string; saves: string; code: string; saveEvery?: number; backupEvery?: number }
 type Lobby = { t: 'lobby'; companies: { id: string; name: string; level: number; hours: number; players: number }[] } | { t: 'error'; text: string };
-type Hello = { t: 'hello'; code: string } | { t: 'join'; id?: string; create?: string; example?: boolean; look: { name: string; color: string; face: number } };
+type Hello = { t: 'hello'; code: string } | { t: 'join'; id?: string; create?: string; example?: boolean; key?: string; look: { name: string; color: string; face: number } };
 
 const hash = (s: string) => createHash('sha256').update(s).digest();
 const MAX_COMPANIES = 50;
@@ -41,6 +41,9 @@ export function start(port: number, host: string, o: Options) {
   http.headersTimeout = 10000; http.requestTimeout = 15000; http.maxConnections = 400;
   const wss = new WebSocketServer({ server: http, path: '/ws', verifyClient: ({ req }, done) => { const who = visitor(req), full = tooMany('open', who, LIMITS.opensEach) || wss.clients.size >= LIMITS.sockets || (open.get(who) ?? 0) >= LIMITS.socketsEach; done(!full, 429, 'Too many connections'); }, maxPayload: 16 * 1024, perMessageDeflate: { threshold: 1024 } });
 
+  /** The seat of every player by the key of their browser. After a lost connection the new one takes over the old seat. */
+  const seats = new Map<string, () => void>();
+
   // Wrong invite codes are counted per visitor.
   const wrong = new Map<string, { n: number; until: number }>();
 
@@ -49,7 +52,7 @@ export function start(port: number, host: string, o: Options) {
     return { t: 'lobby', companies: list };
   };
   const store = (id: string, r: Room) => {
-    try { saves.save(id, r.world); r.dirty = false; } catch (e) { console.error(`Could not save "${r.world.name}":`, e); }
+    try { saves.save(id, r.world); r.dirty = false; return true; } catch (e) { r.dirty = true; console.error(`Could not save "${r.world.name}", trying again soon:`, e); return false; }
   };
 
   wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
@@ -65,10 +68,16 @@ export function start(port: number, host: string, o: Options) {
     ws.on('close', () => {
       clearInterval(refill); clearInterval(beat); clearTimeout(hurry);
       const left = (open.get(who) ?? 1) - 1; if (left > 0) open.set(who, left); else open.delete(who);
-      if (!room) return;
-      room.leave(id);
-      if (!room.seats.size) { store(roomId, room); rooms.delete(roomId); }
+      leave();
     });
+    const leave = () => {
+      if (!room) return; const r = room; room = null;
+      if (key && seats.get(key) === kick) seats.delete(key);
+      r.leave(id);
+      // A company that could not be saved stays in memory until it can.
+      if (!r.seats.size && store(roomId, r)) rooms.delete(roomId);
+    };
+    let key = ''; const kick = () => { leave(); ws.terminate(); };
     ws.on('message', data => {
       if (--budget < 0) { ws.close(1008, 'Too many messages'); return; }
       let m: Hello | ToServer;
@@ -88,6 +97,7 @@ export function start(port: number, host: string, o: Options) {
         if (!room) {
           if (m.t === 'hello') { say(lobby()); return; }
           if (m.t !== 'join') return;
+          key = /^[0-9a-f]{32}$/.test(String(m.key)) ? String(m.key) : ''; seats.get(key)?.();
           let r: Room | undefined;
           if (m.create !== undefined) {
             const name = String(m.create).replace(/\s+/g, ' ').trim().slice(0, 30); roomId = slug(name);
@@ -104,7 +114,7 @@ export function start(port: number, host: string, o: Options) {
             }
           }
           if (r.full) { say({ t: 'error', text: 'This company already has four players.' }); return; }
-          room = r; r.join(id, m.look ?? {}, say); return;
+          room = r; if (key) seats.set(key, kick); r.join(id, m.look ?? {}, say); return;
         }
         room.receive(id, m as ToServer);
       } catch (e) { console.error('Request failed:', e); say({ t: 'error', text: 'Something went wrong on the server.' }); }
@@ -116,7 +126,7 @@ export function start(port: number, host: string, o: Options) {
     const now = performance.now(), dt = Math.min(0.5, (now - last) / 1000); last = now;
     for (const [id, r] of rooms) try { r.step(dt); } catch (e) { console.error(`Company "${id}" had an error:`, e); }
   }, 100);
-  const saver = setInterval(() => { for (const [id, r] of rooms) if (r.dirty) store(id, r); }, o.saveEvery ?? 20000);
+  const saver = setInterval(() => { for (const [id, r] of rooms) if (r.dirty && store(id, r) && !r.seats.size) rooms.delete(id); }, o.saveEvery ?? 20000);
   const backer = setInterval(() => { for (const id of rooms.keys()) saves.backup(id); }, o.backupEvery ?? 15 * 60000);
   http.listen(port, host);
   return {

@@ -14,7 +14,7 @@ export async function open(name) {
   const ctx = await browser.newContext({ viewport: { width: 720, height: 460 } }), p = await ctx.newPage(); p.setDefaultTimeout(15000);
   await p.addInitScript(() => { localStorage.setItem('g2g-quality', 'low'); localStorage.setItem('g2g-scale', '0.3'); });
   p.on('pageerror', e => problems.push(`${name}: ${e.message}`)); p.on('console', m => m.type() === 'error' && problems.push(`${name}: ${m.text()}`));
-  await p.goto(url); await p.waitForSelector('#code'); await p.fill('#who', name); await p.fill('#code', 'testcode'); await p.click('[data-s=enter]'); await p.waitForSelector('#cname');
+  await p.goto(url); await p.click('[data-s=page][data-a=friends]:has-text("Join or start")'); await p.fill('#who', name); await p.click('[data-s=named]'); await p.fill('#code', 'testcode'); await p.click('[data-s=enter]'); await p.waitForSelector('#cname');
   return p;
 }
 export const world = p => p.evaluate(() => window.g2g.game.world);

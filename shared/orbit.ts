@@ -12,7 +12,7 @@ export const ROCKETS = [
 export const SWARM = 1200, PLANES = 24, PER_PLANE = SWARM / PLANES;
 /** What one satellite adds: computing power from orbit, and dollars a minute. */
 export const SAT = { cu: 150, income: 400 };
-export const MIND = { name: 'Wake the swarm', price: 3e7, work: 2.5e8 };
+export const MIND = { name: 'Wake the swarm', price: 2e7, work: 1e8 };
 export const COUNTDOWN = 10;
 
 export function tickSwarm(w: World, dt: number, emit: Emit) {

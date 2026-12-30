@@ -39,6 +39,8 @@ export interface Handlers { lobby: (c: Company[]) => void; error: (text: string)
 export class Online implements Link {
   solo = false;
   private ws!: WebSocket; private closed = false; private tries = 0; private in = false;
+  /** Lets the server recognise this player after a lost connection, so that the old seat is free again. */
+  private key = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
   private joinAs: object | null = null; private code: string; private on: Handlers;
   constructor(code: string, on: Handlers) { this.code = code; this.on = on; this.open(); }
   private open() {
@@ -47,7 +49,7 @@ export class Online implements Link {
     ws.onmessage = e => {
       const m = JSON.parse(e.data) as FromServer;
       if (m.t === 'lobby') { if (this.in && this.joinAs) ws.send(JSON.stringify(this.joinAs)); else this.on.lobby(m.companies); }
-      else if (m.t === 'error') this.on.error(m.text);
+      else if (m.t === 'error') { this.on.error(m.text); if (this.in && this.tries) ws.close(); }
       else {
         if (m.t === 'welcome') { if (this.tries) this.on.state('back'); this.in = true; this.tries = 0; const j = this.joinAs as { create?: string; id?: string } | null; if (j?.create !== undefined) { j.id = slug(j.create); delete j.create; } }
         this.on.message(m);
@@ -56,11 +58,11 @@ export class Online implements Link {
     ws.onclose = () => {
       if (this.closed) return;
       if (!this.in) { this.on.error('The game server does not answer.'); return; }
-      if (++this.tries > 40) { this.on.state('gone'); return; }
+      if (++this.tries > 400) { this.on.state('gone'); return; }
       this.on.state('lost'); setTimeout(() => { if (!this.closed) this.open(); }, Math.min(5000, 500 * this.tries));
     };
   }
-  join(what: { id: string } | { create: string; example?: boolean }, look: Look) { this.joinAs = { t: 'join', ...what, look }; this.ws.send(JSON.stringify(this.joinAs)); }
+  join(what: { id: string } | { create: string; example?: boolean }, look: Look) { this.joinAs = { t: 'join', ...what, look, key: this.key }; this.ws.send(JSON.stringify(this.joinAs)); }
   send(m: ToServer) { if (this.ws.readyState === WebSocket.OPEN && this.in) this.ws.send(JSON.stringify(m)); }
   close() { this.closed = true; this.ws.close(); }
 }

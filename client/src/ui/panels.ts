@@ -12,14 +12,13 @@ import { projectSpeed, rackSpec, updateDue } from '../../../shared/sim.ts';
 import type { CrewStat, Kind, Machine, Plan, Product, World } from '../../../shared/types.ts';
 import { big, cash, clock, esc, game, me } from '../game';
 import { logo } from './logo';
-import { musicOn } from '../music';
+import { keys, settings } from './settings';
 import { HATS } from '../../../shared/style.ts';
-import { muted } from '../sound';
 import { View } from '../view';
 
 /** What the player is choosing in the open panel. */
 export const choice = {
-  guide: store.get('g2g-guide') !== '0', tab: 'goals', shop: 'Racks', bay: 0, sell: 0, cancel: 0,
+  guide: store.get('g2g-guide') !== '0', tab: 'goals', menu: 'game', shop: 'Racks', bay: 0, sell: 0, cancel: 0,
   /** The player typed this name, so keep it when the genre changes. */
   typed: false,
   plan: { kind: 'game', genre: 'farm', audience: 1, price: 1, scope: 0, mix: [4, 3, 3], name: '' } as Plan,
@@ -212,6 +211,7 @@ export function wardrobe(w: World) {
   return `<div class="card sheet slim">${head('Wardrobe', w)}<main><p style="margin-bottom:12px">What the company buys, everybody can wear. Press V to see your own robot.</p><div class="grid"><div class="item"><strong>No hat</strong><span>Just the antenna.</span><footer><span></span>${send({ c: 'hat', id: '' }, on ? 'Take off' : 'Wearing it', on ? '' : 'on')}</footer></div>${HATS.map(h => { const have = w.hats.includes(h.id); return `<div class="item"><strong>${h.name}</strong><footer><span class="cash">${have ? '' : cash(h.price)}</span>${send({ c: 'hat', id: h.id }, on === h.id ? 'Wearing it' : have ? 'Wear' : 'Buy', on === h.id ? 'on' : 'main', !have && w.money < h.price)}</footer></div>`; }).join('')}</div></main></div>`;
 }
 export function menu(w: World, high: boolean, solo: boolean) {
-  const keys = [['W A S D', 'Walk'], ['Shift', 'Run'], ['Mouse', 'Look (click the view first, or drag)'], ['Click', 'Place, lay or plug in'], ['E', 'Open, use, or hold to repair'], ['B', 'Shop'], ['Tab', 'Mission Board'], ['C', 'Pull, lay and connect a cable'], ['T', 'While placing: carry it yourself for 15% off'], ['H', 'High five'], ['4 5 6', 'Wave, dance or cheer'], ['Space', 'Jump, also onto low machines'], ['O', 'Orbit view, from level 13'], ['V', 'See your own robot'], ['Q', 'Undo the last cable point'], ['X', 'Put a cable down, or remove one'], ['R', 'Turn a machine'], ['U', 'Upgrade the rack you look at'], ['G', 'Move a machine'], ['F', 'Point something out to your team'], ['Enter', 'Chat']];
-  return `<div class="card sheet slim">${head(esc(w.name), w)}<main><div class="pick">${act('quality', `Graphics: ${high ? 'high' : 'low'}`)}${act('mute', `Sound: ${muted ? 'off' : 'on'}`)}${act('music', `Music: ${musicOn ? 'on' : 'off'}`)}${act('guide', `Guide: ${choice.guide ? 'on' : 'off'}`)}${act('open', 'Wardrobe', 'wardrobe')}${act('leave', 'Save and leave', '', 'warn')}</div><p style="margin:12px 0"><small>${game.link?.example ? 'This is the example campus. Try anything you like: changes here are not kept, and your own company is safe.' : solo ? 'This company is saved in this browser only.' : 'This company is saved on the game server every 20 seconds, and when everyone leaves.'}</small></p><h3>In the company now</h3><p>${game.players.map(p => esc(p.name)).join(', ')}</p><h3>Controls</h3>${keys.map(([a, b]) => `<div class="row"><div>${b}</div><kbd>${a}</kbd></div>`).join('')}</main></div>`;
+  const tab = (id: string, name: string) => act('menuTab', name, id, choice.menu === id ? 'on' : '');
+  const play = `<div class="menu">${act('close', 'Continue', '', 'main')}${act('open', 'Mission Board', 'board')}${act('open', 'Wardrobe', 'wardrobe')}${act('guide', `Tips and guide: ${choice.guide ? 'on' : 'off'}`)}${act('leave', 'Save and go to the main menu', '', 'warn')}</div><p style="margin:14px 0"><small>${game.link?.example ? 'This is the example campus. Try anything you like: changes here are not kept, and your own company is safe.' : solo ? 'This company is saved in this browser only.' : 'This company is saved on the game server every 20 seconds, and when everyone leaves.'}</small></p><h3>In the company now</h3><p>${game.players.map(p => esc(p.name)).join(', ')}</p>`;
+  return `<div class="card sheet slim">${head(esc(w.name), w)}<nav class="tabs">${tab('game', 'Game')}${tab('settings', 'Settings')}${tab('controls', 'Controls')}</nav><main>${choice.menu === 'settings' ? settings(high) : choice.menu === 'controls' ? keys() : play}</main></div>`;
 }

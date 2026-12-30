@@ -12,8 +12,9 @@ export const RIVALS = [
 export const VIRAL = 2.5, COPIED = 0.75, HEAT = 0.8;
 export const VIRAL_SECONDS = 90, COPY_SECONDS = 240, HEAT_SECONDS = 180;
 /** About what a company earns each minute at each level. Rivals and rewards follow it. */
-const USUAL = [120, 350, 900, 1800, 5000, 11000, 28000, 75000, 180000, 420000, 800000, 1300000];
-const usual = (w: World) => USUAL[w.level - 1];
+const USUAL = [120, 350, 900, 1800, 5000, 11000, 28000, 75000, 180000, 420000, 800000, 1300000, 1500000, 1700000, 2000000];
+/** Later levels use the last number, so that a longer campaign can never break the money. */
+export const usual = (w: World) => USUAL[Math.min(w.level, USUAL.length) - 1];
 const CLIENTS = ['Pickle Airlines', 'The Tuba Museum', 'Granny Goose Bakery', 'Harbor Hospital', 'Big Sock', 'The Weather Club', 'Umbrella Rental', 'Moonlight Cinema', 'Turtle Express', 'City Zoo', 'Soup of the Day', 'Paperclip Bank'];
 const pick = <T>(w: World, l: T[]) => l[Math.floor(random(w) * l.length)];
 const cash = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
