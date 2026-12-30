@@ -1,3 +1,4 @@
+import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
 import { random, repairStep, type Emit } from './sim.ts';
 import type { Cable, CableKind, Command, Machine, Player, Vec2, World } from './types.ts';
@@ -31,6 +32,8 @@ export function route(w: World, c: Cable, end?: Vec2): Vec2[] {
 }
 export const cableLength = (pts: Vec2[]) => pts.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
 
+/** Every product name in use. */
+export const names = (w: World) => [...w.products, ...w.projects].map(p => p.name);
 export function freePort(w: World, m: Machine, kind: CableKind): number {
   const d = DEF[m.kind];
   if (d.role !== 'rack' && d.feeds !== kind) return -1;
@@ -156,7 +159,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit) {
       if (mix[0] + mix[1] + mix[2] !== 10) no('Divide exactly ten points.');
       if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
       if (w.products.length + w.projects.filter(x => x.type === 'new').length >= productSlots(w.level)) no('Too many live products. Retire one first.');
-      const name = String(q.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24) || `${GENRE[q.genre].name} ${w.nextId}`;
+      const name = String(q.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24) || productName(q.genre, names(w), () => (w.nextId * 0.6180339887) % 1);
       w.projects.push({ id: w.nextId++, kind: q.kind, genre: q.genre, audience: int(q.audience, 0, 2), price: int(q.price, 0, 2), scope, mix, name, work: SCOPES[scope].work, done: 0, type: 'new', hot: w.trend.genre === q.genre });
       return;
     }

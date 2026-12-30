@@ -4,7 +4,8 @@ import { DEF, DEFS, GENRES, PARTS, PLACES } from '../shared/catalog.ts';
 import { LEVELS } from '../shared/campaign.ts';
 import { apply, placeProblem, Refused } from '../shared/commands.ts';
 import { applyPatch, Differ } from '../shared/diff.ts';
-import { newWorld, scoreOf, tick } from '../shared/sim.ts';
+import { productName } from '../shared/names.ts';
+import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 import { autoplay } from '../scripts/autoplay.ts';
 
@@ -80,6 +81,14 @@ test('bad requests are refused and change nothing', () => {
 test('the best plan for every genre scores at least 90', () => {
   const w = newWorld('x');
   for (const g of GENRES) { assert.equal(g.mix.reduce((a, b) => a + b), 10); assert.ok(scoreOf(w, { kind: g.kind, genre: g.id, audience: g.audience, price: g.audience, scope: 0, mix: g.mix, name: '' }) >= 90, g.id); }
+});
+
+test('every genre has plenty of fitting names, and none repeats', () => {
+  for (const g of GENRES) { const taken: string[] = []; for (let i = 0; i < 60; i++) { const n = productName(g.id, taken, Math.random); assert.ok(n.length <= 24 && !taken.includes(n) && !/undefined|\d/.test(n), n); taken.push(n); } }
+});
+test('the update bar fills while income fades to half', () => {
+  const w = newWorld('T', 1); w.products.push({ id: 9, kind: 'app', genre: 'weather', audience: 1, price: 1, scope: 0, mix: [4, 5, 1], name: 'X', score: 90, review: '', peak: 100, age: 0, version: 1, income: 0 });
+  assert.equal(updateDue(w, w.products[0]).v, 0); while (updateDue(w, w.products[0]).v < 1) tick(w, 0.5, () => {}); assert.ok(Math.abs(w.products[0].income - 50) < 1);
 });
 
 test('patches bring a copy exactly up to date', () => {

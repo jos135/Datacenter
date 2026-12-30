@@ -16,7 +16,7 @@ export const LEVELS: Level[] = [
   { name: 'Spare Garage', chapter: 'The garage', reward: 1000, story: 'One empty garage, one big idea and just enough savings for a first rack.', goals: [
     goal('Place a rack', 1, w => w.machines.filter(m => DEF[m.kind].role === 'rack').length, 'Press B to open the shop.'),
     goal('Place a generator, a chiller and a modem', 3, w => Math.min(1, has(w, 'gen1')) + Math.min(1, has(w, 'cool1')) + Math.min(1, has(w, 'net1')), 'They are in the shop under Power, Cooling and Network.'),
-    goal('Get the rack running', 1, running, 'Look at the rack and press E to fit parts. Then run cables: keys 1, 2 and 3.'),
+    goal('Get the rack running', 1, running, 'Look at the rack and press E to fit parts. Then press C on a machine to pull a cable, and C on the other to connect it.'),
     goal('Start your first product', 1, w => w.projects.length + launches(w), 'Press Tab for the Mission Board, then Products.'),
   ] },
   { name: 'First Customers', chapter: 'The garage', reward: 1800, story: 'Somebody actually paid for it. Time to do that again, faster.', goals: [

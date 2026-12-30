@@ -19,7 +19,8 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | --- | --- |
 | W A S D, mouse | Walk and look |
 | E | Open what you look at; hold to repair |
-| 1, 2, 3 | Lay power, coolant or network cable |
+| C | Pull a cable from what you look at, lay it on the floor and connect it. On a rack, press it again to switch between power, coolant and network. You can also hold C and let go on the other machine |
+| 1, 2, 3 | Shortcuts for power, coolant and network |
 | G | Move a machine |
 | B | Shop |
 | Tab | Mission Board: campaign, products, racks, expansion |

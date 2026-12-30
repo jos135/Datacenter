@@ -8,9 +8,9 @@ import { N8AOPass } from 'n8ao';
 import { DEF, FAULTS, GENRE, KINDS, PLACES, portPos, size } from '../../shared/catalog.ts';
 import { LEVELS } from '../../shared/campaign.ts';
 import { route } from '../../shared/commands.ts';
-import { rackSpec } from '../../shared/sim.ts';
+import { rackSpec, updateDue } from '../../shared/sim.ts';
 import type { Cable, Machine, Player, Vec2, World } from '../../shared/types.ts';
-import { big, cash, game, held } from './game';
+import { big, cash, clock, game, held } from './game';
 import { store } from './net';
 import { bot, drone, type Bot } from './world/bot';
 import { buildMachine, drawFace, looksLike, modeColor, rackFace } from './world/machines';
@@ -166,7 +166,7 @@ export class View {
       [['Income a minute', `+${cash(w.income)}`, '#5fe08f'], ['Compute', `${big(w.compute)} cu`, '#49d9e8'], ['Bank', cash(w.money), '#ffb13d']].forEach(([a, b, col], i) => { const x = 40 + i * (cw + 16); card(x, 104, cw, 112); c.fillStyle = '#8ba4b8'; f(23, 600); c.fillText(a, x + 20, 142); c.fillStyle = col; f(42); c.fillText(b, x + 20, 194, cw - 40); });
       const col = { app: '#ffb13d', game: '#a87bff', saas: '#49d9e8' };
       const rows = w.projects.slice(0, 4).map(p => ({ name: p.name, tag: p.type === 'core' ? 'Core' : p.type === 'update' ? 'Update' : `${KINDS[p.kind].name}, ${GENRE[p.genre].name.toLowerCase()}`, v: p.done / p.work, col: p.type === 'core' ? '#ff5fae' : col[p.kind], right: `${Math.floor(p.done / p.work * 100)}%` }));
-      if (rows.length < 4) for (const p of [...w.products].sort((a, b) => b.income - a.income).slice(0, 4 - rows.length)) rows.push({ name: p.name, tag: `Live, score ${p.score}`, v: 0, col: col[p.kind], right: `+${cash(p.income)}` });
+      if (rows.length < 4) for (const p of [...w.products].sort((a, b) => b.income - a.income).slice(0, 4 - rows.length)) { const d = updateDue(w, p); rows.push({ name: p.name, tag: d.v >= 1 ? 'Update now' : `Update in ${clock(d.left)}`, v: Math.max(0.01, d.v), col: d.v >= 1 ? '#ffb13d' : col[p.kind], right: `+${cash(p.income)}` }); }
       rows.forEach((r, i) => { const y = 238 + i * 84; card(40, y, W - 80, 70); c.fillStyle = r.col; c.beginPath(); c.roundRect(58, y + 17, 36, 36, 8); c.fill(); c.fillStyle = '#eaf1f7'; f(28); c.fillText(r.name, 114, y + 45, 300); c.fillStyle = '#8ba4b8'; f(21, 600); c.fillText(r.tag, 430, y + 44, 230); if (r.v) { c.fillStyle = '#20384a'; c.fillRect(680, y + 29, W - 880, 12); c.fillStyle = r.col; c.fillRect(680, y + 29, (W - 880) * r.v, 12); } c.fillStyle = '#eaf1f7'; f(26); c.textAlign = 'right'; c.fillText(r.right, W - 62, y + 45); c.textAlign = 'left'; });
       if (!rows.length) { c.fillStyle = '#8ba4b8'; f(28, 600); c.fillText('Nothing in development. Press Tab to plan a product.', 48, 290); }
     });

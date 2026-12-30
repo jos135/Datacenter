@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CABLE, DEF, FAULTS, PLACES, size } from '../../shared/catalog.ts';
-import { cableLength, placeProblem, route } from '../../shared/commands.ts';
+import { cableLength, freePort, placeProblem, route } from '../../shared/commands.ts';
 import type { Cable, CableKind, Machine } from '../../shared/types.ts';
 import { cash, cmd, game, held, me } from './game';
 import { play, wake } from './sound';
@@ -14,10 +14,10 @@ export class Controls {
   yaw = 0; pitch = -0.08; keys = new Set<string>(); aim: Aim = {}; repair = 0;
   /** A machine that is being placed, or moved if it has an id. */
   placing: { kind: string; id?: number; r: number; x: number; z: number; why: string } | null = null;
-  private view: View; private ui: Ui; private bob = 0; private sent = 0; private ray = new THREE.Raycaster(); private drag: { id: number; x: number; y: number; far: number } | null = null; private swallow = 0;
+  private view: View; private ui: Ui; private bob = 0; private sent = 0; private ray = new THREE.Raycaster(); private drag: { id: number; x: number; y: number; far: number } | null = null; private swallow = 0; private cableAt = 0;
   constructor(view: View, ui: Ui) {
     this.view = view; this.ui = ui; const c = view.canvas;
-    addEventListener('keydown', e => this.key(e)); addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear());
+    addEventListener('keydown', e => this.key(e)); addEventListener('keyup', e => { this.keys.delete(e.code); if (e.code === 'KeyC') this.release(); }); addEventListener('blur', () => this.keys.clear());
     c.addEventListener('contextmenu', e => e.preventDefault());
     c.addEventListener('pointerdown', e => {
       wake(); c.focus();
@@ -65,6 +65,25 @@ export class Controls {
     if (DEF[m.kind].role === 'coffee') { cmd({ c: 'coffee', id: m.id }); return; }
     this.ui.open('machine', m.id);
   }
+  /** The cables this machine still has a free socket for, in the order they are offered. */
+  private wires(m: Machine): CableKind[] { return (Object.keys(CABLE) as CableKind[]).filter(k => freePort(game.world!, m, k) >= 0); }
+  /** The single cable key: it starts the right cable, lays corners and connects the other end. */
+  private cable() {
+    const a = this.aim, m = a.machine, c = held(); this.cableAt = performance.now();
+    if (!c) {
+      if (a.loose) { cmd({ c: 'cgrab', id: a.loose.id }); return; }
+      if (!m) { this.ui.toast('Look at a machine to start a cable.'); return; }
+      const kind = this.wires(m)[0];
+      if (!kind) { this.ui.toast(DEF[m.kind].ports ? 'Every socket is in use.' : 'This machine needs no cables.'); return; }
+      this.placing = null; cmd({ c: 'cstart', id: m.id, kind });
+    } else if (m && m.id === c.a) {
+      // Back at the start with nothing laid yet: change to the next kind this machine still needs.
+      const next = this.next(m, c); if (next) { cmd({ c: 'cdrop' }); cmd({ c: 'cstart', id: m.id, kind: next }); }
+    } else this.press(0);
+  }
+  private next(m: Machine, c: Cable) { if (c.pts.length) return; const all = Object.keys(CABLE) as CableKind[], free = this.wires(m), i = all.indexOf(c.kind); return [...all.slice(i + 1), ...all.slice(0, i)].find(k => free.includes(k)); }
+  /** Holding the key works like dragging: letting go on another machine connects the cable. */
+  private release() { const c = held(), m = this.aim.machine; if (c && m && m.id !== c.a && !this.ui.isOpen() && performance.now() - this.cableAt > 350) cmd({ c: 'cplug', id: m.id }); }
   private key(e: KeyboardEvent) {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     if (!game.world) return;
@@ -80,6 +99,7 @@ export class Controls {
     const m = this.aim.machine, c = held();
     const kinds: Record<string, CableKind> = { Digit1: 'power', Digit2: 'coolant', Digit3: 'network' };
     if (kinds[e.code]) { if (m) { this.placing = null; cmd({ c: 'cstart', id: m.id, kind: kinds[e.code] }); } else this.ui.toast(`Look at a machine to start a ${CABLE[kinds[e.code]].name.toLowerCase()}.`); }
+    else if (e.code === 'KeyC') this.cable();
     else if (e.code === 'KeyE') this.use();
     else if (e.code === 'KeyR') this.rotate(1);
     else if (e.code === 'KeyQ' && c) cmd({ c: 'cundo' });
@@ -148,14 +168,14 @@ export class Controls {
     const w = game.world; if (!w || this.ui.isOpen()) return null;
     const p = this.placing, c = held(), a = this.aim, m = a.machine;
     if (p) return { title: p.id === undefined ? `${DEF[p.kind].name}, ${cash(DEF[p.kind].price)}` : `Move ${DEF[p.kind].name.toLowerCase()}`, info: p.why || (p.id === undefined ? undefined : 'Its cables come off.'), keys: [['Click', 'Place'], ['R', 'Turn'], ['X', 'Stop']] };
-    if (c) { const h = this.view.handAt, l = cableLength(route(w, c, h ? [h[0], h[2]] : undefined)); return { title: CABLE[c.kind].name, info: `${l.toFixed(1)} m, ${cash(l * CABLE[c.kind].price)}`, keys: m ? [['Click', `Plug into ${DEF[m.kind].name.toLowerCase()}`], ['Q', 'Undo']] : [['Click', 'Lay it here'], ['Q', 'Undo'], ['X', 'Put it down']] }; }
-    if (a.loose) return { title: `Loose ${CABLE[a.loose.kind].name.toLowerCase()}`, keys: [['E', 'Pick up']] };
+    if (c) { const h = this.view.handAt, l = cableLength(route(w, c, h ? [h[0], h[2]] : undefined)); return { title: CABLE[c.kind].name, info: `${l.toFixed(1)} m, ${cash(l * CABLE[c.kind].price)}`, keys: m?.id === c.a ? [...(this.next(m, c) ? [['C', `Switch to ${CABLE[this.next(m, c)!].name.toLowerCase()}`] as [string, string]] : []), ['X', 'Put it back']] : m ? [['C', `Plug into ${DEF[m.kind].name.toLowerCase()}`], ['Q', 'Undo']] : [['C', 'Lay it here'], ['Q', 'Undo'], ['X', 'Put it down']] }; }
+    if (a.loose) return { title: `Loose ${CABLE[a.loose.kind].name.toLowerCase()}`, keys: [['C', 'Pick up']] };
     if (a.board) return { title: 'Mission Board', keys: [['E', 'Open']] };
     if (m) {
       const d = DEF[m.kind], n = this.view.numbers.get(m.id), title = n ? `Rack ${String(n).padStart(2, '0')}` : m.worker ? `${m.worker.name}'s ${d.name.toLowerCase()}`.replace("A drone's drone dock", 'Drone dock') : d.name;
       if (m.fault) { const f = FAULTS[m.fault.type]; return { title: `${title}: ${f.name.toLowerCase()}`, info: `Step ${m.fault.step + 1} of ${f.steps.length}`, keys: [['Hold E', f.steps[m.fault.step]]] }; }
       const s = m.s, unit = d.feeds === 'network' ? 'racks' : 'kW', info = m.slots ? View.state(m) || `${(s?.out ?? 0).toLocaleString('en-US')} cu` : d.feeds && s ? (s.cap ? `${Math.round(s.load * s.cap * 10) / 10} of ${s.cap} ${unit}${s.load > 1 ? '. Overloaded!' : ''}` : `Not connected to a ${d.feeds === 'power' ? 'generator' : d.feeds === 'coolant' ? 'chiller' : 'modem'}`) : undefined;
-      const wires: [string, string][] = m.slots ? [['1', 'Power'], ['2', 'Coolant'], ['3', 'Network']] : d.feeds ? [[{ power: '1', coolant: '2', network: '3' }[d.feeds], CABLE[d.feeds].name]] : [];
+      const wires: [string, string][] = this.wires(m).slice(0, 1).map(k => ['C', CABLE[k].name]);
       return { title, info, keys: [['E', d.role === 'coffee' ? 'Drink coffee' : 'Open'], ...wires, ['G', 'Move']] };
     }
     if (a.cut) return { title: CABLE[a.cut.kind].name, keys: [['X', 'Remove']] };

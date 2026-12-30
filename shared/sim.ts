@@ -1,6 +1,6 @@
 import { aiDemand, BAYS, CORE, DEF, FAULTS, GENRE, GENRES, HALF_LIFE, KINDS, minSeconds, modelWork, PART, RATE, ROLES, SCOPES } from './catalog.ts';
 import { goalsDone, LEVELS } from './campaign.ts';
-import type { CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
+import type { Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
 export type Emit = (e: GameEvent) => void;
 
@@ -43,6 +43,8 @@ function groups(w: World, kind: CableKind) {
 
 export const staff = (w: World, role: string) => w.machines.filter(m => m.worker?.role === role).length;
 export const halfLife = (w: World) => HALF_LIFE * (1 + 0.12 * Math.min(6, staff(w, 'marketer')));
+/** How close a product is to the best moment for an update: when half its income has faded. `v` goes from 0 to 1. */
+export function updateDue(w: World, p: Product) { const hl = halfLife(w); return { v: Math.min(1, p.age / hl), left: Math.max(0, hl - p.age) }; }
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function utilities(w: World, dt: number, emit: Emit) {

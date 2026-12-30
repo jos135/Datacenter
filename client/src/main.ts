@@ -11,7 +11,7 @@ import { big, cash, clock, cmd, esc, game, me } from './game';
 import { hasServer, Online, playSolo, soloSave, store, type Company, type Handlers, type Look } from './net';
 import { muted, play, setHum, setMuted, wake } from './sound';
 import { morph } from './ui/morph';
-import { board, choice, goalList, machine, menu, shop } from './ui/panels';
+import { board, choice, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { View } from './view';
 import { FACES } from './world/bot';
 
@@ -42,9 +42,9 @@ const todo: Record<string, (a: string) => void> = {
   cmd: a => cmd(JSON.parse(a)), shop: a => { choice.shop = a; }, place: a => controls.start(a), bay: a => { choice.bay = Number(a); },
   move: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.start(m.kind, m.id); }, sell: a => { choice.sell = Number(a); },
   tab: a => { choice.tab = a; if (open?.name !== 'board') ui.open('board'); else $('panel').querySelector('main')?.scrollTo(0, 0); },
-  kind: a => { const g = GENRES.find(q => q.kind === a)!; Object.assign(choice.plan, { kind: a as Kind, genre: g.id }); }, plan: a => { Object.assign(choice.plan, JSON.parse(a)); },
+  kind: a => { const g = GENRES.find(q => q.kind === a)!; Object.assign(choice.plan, { kind: a as Kind, genre: g.id }); if (!choice.typed) rename(); }, plan: a => { const q = JSON.parse(a); Object.assign(choice.plan, q); if (q.genre && !choice.typed) rename(); }, rename: () => rename(),
   mix: a => { const { i, d } = JSON.parse(a); choice.plan.mix[i] += d; },
-  develop: () => { cmd({ c: 'develop', plan: choice.plan }); choice.plan = { ...choice.plan, mix: [...choice.plan.mix], name: '' }; (document.activeElement as HTMLElement | null)?.blur(); },
+  develop: () => { cmd({ c: 'develop', plan: choice.plan }); choice.plan = { ...choice.plan, mix: [...choice.plan.mix], name: '' }; choice.typed = false; (document.activeElement as HTMLElement | null)?.blur(); },
   cancel: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'cancel', id }); choice.cancel = 0; } else choice.cancel = id; },
   retire: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'retire', id }); choice.cancel = 0; } else choice.cancel = id; },
   quality: () => view.quality(!view.high), mute: () => setMuted(!muted), leave: () => leave(),
@@ -55,7 +55,7 @@ document.addEventListener('click', e => {
 });
 $('panel').addEventListener('pointerdown', e => { pressing = true; if (e.target === $('panel')) ui.close(); });
 addEventListener('pointerup', () => { pressing = false; }); addEventListener('pointercancel', () => { pressing = false; });
-$('panel').addEventListener('input', e => { if ((e.target as HTMLElement).id === 'pname') choice.plan.name = (e.target as HTMLInputElement).value; });
+$('panel').addEventListener('input', e => { if ((e.target as HTMLElement).id === 'pname') { choice.plan.name = (e.target as HTMLInputElement).value; choice.typed = !!choice.plan.name; } });
 
 // ---------- Chat ----------
 const say = (from: string, color: string, text: string) => { const el = document.createElement('div'); el.innerHTML = `<b style="color:${esc(color)}">${esc(from)}</b> ${esc(text)}`; $('chatlog').append(el); while ($('chatlog').children.length > 6) $('chatlog').firstChild!.remove(); setTimeout(() => el.remove(), 14000); };
@@ -150,7 +150,8 @@ function hud() {
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
   html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}`);
   html('stats', `<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
-  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join(''));
+  const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => b.age - a.age).slice(0, 4);
+  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''}"><span>${u.text}</span><b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
   setHum(w.machines.filter(m => m.s?.on).length);
 }
 function prompt() {

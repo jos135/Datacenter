@@ -1,8 +1,9 @@
 import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWork, MODES, PART, PART_TYPE_NAME, PARTS, PLACES, PRICES, productSlots, projectSlots, RATE, ROLES, SCOPES } from '../../../shared/catalog.ts';
 import { LEVELS } from '../../../shared/campaign.ts';
-import { saleValue } from '../../../shared/commands.ts';
-import { projectSpeed, rackSpec } from '../../../shared/sim.ts';
-import type { Kind, Machine, Plan, World } from '../../../shared/types.ts';
+import { names, saleValue } from '../../../shared/commands.ts';
+import { productName } from '../../../shared/names.ts';
+import { projectSpeed, rackSpec, updateDue } from '../../../shared/sim.ts';
+import type { Kind, Machine, Plan, Product, World } from '../../../shared/types.ts';
 import { big, cash, clock, esc, game } from '../game';
 import { muted } from '../sound';
 import { View } from '../view';
@@ -10,12 +11,22 @@ import { View } from '../view';
 /** What the player is choosing in the open panel. */
 export const choice = {
   tab: 'goals', shop: 'Racks', bay: 0, sell: 0, cancel: 0,
+  /** The player typed this name, so keep it when the genre changes. */
+  typed: false,
   plan: { kind: 'game', genre: 'farm', audience: 1, price: 1, scope: 0, mix: [4, 3, 3], name: '' } as Plan,
 };
 export const act = (name: string, label: string, a: unknown = '', cls = '', off = false) => `<button data-do="${name}" data-a="${esc(typeof a === 'string' ? a : JSON.stringify(a))}" class="${cls}"${off ? ' disabled' : ''}>${label}</button>`;
 const send = (c: object, label: string, cls = '', off = false) => act('cmd', label, c, cls, off);
 const head = (title: string, w: World) => `<header><h2>${title}</h2><span class="cash">${cash(w.money)}</span>${act('close', 'Close')}</header>`;
 const bar = (v: number, color = '') => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, v * 100)).toFixed(1)}%${color && `;background:${color}`}"></i></div>`;
+/** Suggests a new name, unless the player typed one. */
+export const rename = () => { choice.plan.name = productName(choice.plan.genre, game.world ? names(game.world) : [], Math.random); choice.typed = false; };
+/** The bar that shows when a live product is ready for an update, or how far its update is. */
+export function updateBar(w: World, p: Product) {
+  const u = w.projects.find(q => q.target === p.id), d = updateDue(w, p);
+  if (u) return { v: u.done / u.work, text: `Updating, ${Math.floor(u.done / u.work * 100)}%`, color: 'var(--green)', ready: false };
+  return d.v >= 1 ? { v: 1, text: 'Update now', color: 'var(--amber)', ready: true } : { v: d.v, text: `Update in ${clock(d.left)}`, color: 'var(--amber)', ready: false };
+}
 const fact = (label: string, value: string, note = '') => `<div><small>${label}</small><b>${value}</b>${note && `<small>${note}</small>`}</div>`;
 
 export function shop(w: World) {
@@ -73,11 +84,12 @@ function goals(w: World) {
   <section><ul class="levels">${LEVELS.map((q, i) => { const n = i + 1, first = !i || LEVELS[i - 1].chapter !== q.chapter; return `${first ? `<h3>${q.chapter}</h3>` : ''}<li class="${n > w.level ? 'later' : ''}"><b class="ring" style="width:26px;height:26px;border-width:2px;font-size:13px">${n}</b><span>${q.name}<br><small>${n < w.level || w.finished ? 'Complete' : n === w.level ? 'Now' : ''}</small></span></li>`; }).join('')}</ul></section></div>`;
 }
 function products(w: World) {
+  if (!choice.plan.name && !choice.typed) rename();
   const p = choice.plan, k = KINDS[p.kind], g = GENRE[p.genre], known = w.known[p.genre], left = 10 - p.mix[0] - p.mix[1] - p.mix[2], pool = w.machines.filter(m => m.slots && (m.mode ?? 'build') === 'build').reduce((s, m) => s + (m.s?.out ?? 0), 0) * projectSpeed(w);
   const share = pool / Math.max(1, w.projects.length + 1), news = w.projects.filter(q => q.type === 'new').length, full = w.projects.length >= projectSlots(w.level), many = w.products.length + news >= productSlots(w.level);
   const pickers = (label: string, list: string[], field: string, now: number) => `<h3>${label}</h3><div class="pick">${list.map((t, i) => act('plan', t, { [field]: i }, i === now ? 'on' : '')).join('')}</div>`;
   const dev = w.projects.map(q => `<div class="row"><div><strong>${esc(q.name)}</strong> <small>${q.type === 'update' ? 'Update' : q.type === 'core' ? 'Core stage' : `${KINDS[q.kind].name}, ${GENRE[q.genre].name}`}</small>${bar(q.done / q.work)}</div>${q.type === 'core' ? '' : act('cancel', choice.cancel === q.id ? 'Really stop' : 'Stop', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
-  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => `<div class="row"><div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small></div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
+  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row"><div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small><div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`; }).join('');
   return `<div class="two"><section><h2>Plan a product</h2>
   <p class="note">Trend: <b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
   <div class="pick">${(Object.keys(KINDS) as Kind[]).map(q => act('kind', KINDS[q].name, q, q === p.kind ? 'on' : '')).join('')}</div>
@@ -86,11 +98,11 @@ function products(w: World) {
   <h3>Divide 10 points${left ? `, ${left} left` : ''}</h3>${k.sliders.map((s, i) => `<div class="slide"><span>${s}</span>${act('mix', '−', { i, d: -1 }, '', !p.mix[i])}${bar(p.mix[i] / 10)}${act('mix', '+', { i, d: 1 }, '', !left)}<b>${p.mix[i]}</b></div>`).join('')}
   ${pickers('Audience', k.audiences, 'audience', p.audience)}${pickers('Price', PRICES, 'price', p.price)}
   <h3>Size</h3><div class="pick">${SCOPES.map((s, i) => act('plan', s.level > w.level ? `${s.name} (level ${s.level})` : s.name, { scope: i }, i === p.scope ? 'on' : '', s.level > w.level)).join('')}</div>
-  <h3>Name</h3><input id="pname" maxlength="24" placeholder="${g.name} ${w.nextId}" value="${esc(p.name)}" aria-label="Product name">
+  <h3>Name</h3><div class="name"><input id="pname" maxlength="24" placeholder="Leave empty for a surprise" value="${esc(p.name)}" aria-label="Product name">${act('rename', 'New name')}</div>
   <p style="margin:12px 0">${big(SCOPES[p.scope].work)} work, about ${pool ? clock(Math.max(45 + p.scope * 25, SCOPES[p.scope].work / share)) : 'forever: no rack is running'}.</p>
   ${act('develop', full ? 'All development slots are in use' : many ? 'Retire a product first' : left ? 'Divide all points first' : 'Start development', '', 'main', full || many || left !== 0)}</section>
   <section><h2>In development</h2><small>${w.projects.length} of ${projectSlots(w.level)} slots</small><div style="margin-top:8px">${dev || '<p>Nothing yet.</p>'}</div>
-  <h2 style="margin-top:18px">Live</h2><small>${w.products.length} of ${productSlots(w.level)} products. Income fades with time, an update brings customers back.</small><div style="margin-top:8px">${live || '<p>Your first launch will show up here.</p>'}</div></section></div>`;
+  <h2 style="margin-top:18px">Live</h2><small>${w.products.length} of ${productSlots(w.level)} products. Income fades with time. A full bar means half of it is gone: update to bring customers back.</small><div style="margin-top:8px">${live || '<p>Your first launch will show up here.</p>'}</div></section></div>`;
 }
 function racks(w: World) {
   const all = w.machines.filter(m => m.slots), modes = MODES.filter(q => q.level <= w.level);
