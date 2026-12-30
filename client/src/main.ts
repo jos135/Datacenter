@@ -59,6 +59,7 @@ const todo: Record<string, (a: string) => void> = {
   open: a => { const [n, id] = a.split(':'); if (open?.name === n && !id) ui.close(); else ui.open(n, Number(id ?? 0)); }, close: () => ui.close(),
   cmd: a => cmd(JSON.parse(a)), shop: a => { choice.shop = a; }, place: a => controls.start(a), bay: a => { choice.bay = Number(a); },
   move: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.start(m.kind, m.id); }, sell: a => { choice.sell = Number(a); },
+  copy: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.copy(m); }, endRegular: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'endRegular', id }); choice.cancel = 0; } else choice.cancel = id; },
   tab: a => { choice.tab = a; if (open?.name !== 'board') ui.open('board'); else $('panel').querySelector('main')?.scrollTo(0, 0); },
   kind: a => { const g = GENRES.find(q => q.kind === a)!; Object.assign(choice.plan, { kind: a as Kind, genre: g.id }); if (!choice.typed) rename(); }, plan: a => { const q = JSON.parse(a); Object.assign(choice.plan, q); if (q.genre && !choice.typed) rename(); }, rename: () => rename(), newLogo: () => newLogo(),
   mix: a => { const { i, d } = JSON.parse(a); choice.plan.mix[i] += d; },
@@ -66,7 +67,6 @@ const todo: Record<string, (a: string) => void> = {
   cancel: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'cancel', id }); choice.cancel = 0; } else choice.cancel = id; },
   retire: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'retire', id }); choice.cancel = 0; } else choice.cancel = id; },
   lab: a => { Object.assign(choice.lab, JSON.parse(a)); }, labFor: a => { choice.labFor = Number(a); }, labStop: () => { if (choice.cancel === -1) { cmd({ c: 'labStop' }); choice.cancel = 0; } else choice.cancel = -1; },
-  copy: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.copy(m); }, endRegular: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'endRegular', id }); choice.cancel = 0; } else choice.cancel = id; },
   menuTab: a => { choice.menu = a; }, guide: () => { choice.guide = !choice.guide; store.set('g2g-guide', choice.guide ? '1' : '0'); hud(); }, leave: () => leave(),
 };
 document.addEventListener('click', e => {

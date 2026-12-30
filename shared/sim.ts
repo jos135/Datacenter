@@ -1,11 +1,11 @@
+import { tickAwards } from './awards.ts';
+import { tickRegulars } from './regulars.ts';
 import { aiDemand, BAYS, CORE, DEF, FAULTS, GENRE, GENRES, HALF_LIFE, KINDS, minSeconds, modelWork, PART, projectSlots, RATE, ROLES, SCOPES } from './catalog.ts';
 import { goalsDone, LEVELS } from './campaign.ts';
 import { andList, CRISES, slowdown, spiritBoost, stat, tickCrew, together } from './crew.ts';
 import { fx, knows } from './research.ts';
 import { boost, HEAT, onLaunch, onUpdate, tickMarket } from './market.ts';
 import { labNeed, newLab, tickLab } from './lab.ts';
-import { tickAwards } from './awards.ts';
-import { tickRegulars } from './regulars.ts';
 import { newSwarm, ROCKETS, SAT, tickSwarm } from './orbit.ts';
 import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
