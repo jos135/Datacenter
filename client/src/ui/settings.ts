@@ -3,7 +3,7 @@ import { prefs, RANGES } from '../prefs';
 export function settings(high: boolean) {
   const slide = (k: keyof typeof RANGES) => { const [name, min, max, step, unit] = RANGES[k]; return `<label class="set"><span>${name}</span><input type="range" data-pref="${k}" min="${min}" max="${max}" step="${step}" value="${prefs[k]}"><output>${prefs[k]}${unit}</output></label>`; };
   const pick = (name: string, k: string, on: boolean, yes: string, no: string) => `<div class="set"><span>${name}</span><div class="pick"><button data-set="${k}" data-v="1" class="${on ? 'on' : ''}" aria-pressed="${on}">${yes}</button><button data-set="${k}" data-v="" class="${on ? '' : 'on'}" aria-pressed="${!on}">${no}</button></div></div>`;
-  return `${slide('sound')}${slide('music')}${slide('mouse')}${pick('Look up and down', 'flip', !prefs.flip, 'Normal', 'Reversed').replace('data-v="1"', 'data-v="no"').replace('data-v=""', 'data-v="1"').replace('data-v="no"', 'data-v=""')}${pick('Graphics', 'high', high, 'High', 'Low')}${slide('fov')}${pick('Show frame rate', 'fps', prefs.fps, 'Yes', 'No')}`;
+  return `${slide('sound')}${slide('music')}${slide('neighbours')}${slide('mouse')}${pick('Look up and down', 'flip', !prefs.flip, 'Normal', 'Reversed').replace('data-v="1"', 'data-v="no"').replace('data-v=""', 'data-v="1"').replace('data-v="no"', 'data-v=""')}${pick('Graphics', 'high', high, 'High', 'Low')}${slide('fov')}${pick('Show frame rate', 'fps', prefs.fps, 'Yes', 'No')}`;
 }
 const KEYS: [string, [string, string][]][] = [
   ['Move', [['W A S D', 'Walk'], ['Shift', 'Run'], ['Space', 'Jump, also onto low machines'], ['Mouse', 'Look around']]],

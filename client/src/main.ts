@@ -21,6 +21,7 @@ import { morph } from './ui/morph';
 import { board, choice, dealBar, newLogo, orbit, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { logo } from './ui/logo';
 import { music } from './music';
+import { neighbours } from './neighbours';
 import { guide, GUIDE_STEPS, type Hint } from '../../shared/guide.ts';
 import { daylight, hour } from '../../shared/style.ts';
 import { View } from './view';
@@ -219,13 +220,18 @@ let turning = false; const canvas = view.canvas;
 canvas.addEventListener('pointerdown', () => { turning = view.orbiting; }); addEventListener('pointerup', () => { turning = false; });
 canvas.addEventListener('pointermove', e => { if (turning && view.orbiting) { view.orbit!.turn(e.movementX, e.movementY); view.touched = timer.getElapsed(); } });
 canvas.addEventListener('wheel', e => { if (view.orbiting) view.orbit!.zoom(Math.sign(e.deltaY)); }, { passive: true });
+// The neighbours live behind the right wall. In space nobody can hear them.
+function nextDoor() {
+  const far = PLACES[game.world!.location].w / 2 - view.camera.position.x; v.set(far + 1, 0, -view.camera.position.z).normalize();
+  return neighbours(game.world!.clock, far, v.dot(new THREE.Vector3(1, 0, 0).applyQuaternion(view.camera.quaternion)), !view.orbiting);
+}
 const timer = new THREE.Timer(); let frames = 0, since = 0, slow = 0;
 view.renderer.setAnimationLoop(() => {
   timer.update(); const real = timer.getDelta(), dt = Math.min(real, 0.05), t = timer.getElapsed();
   if (game.world) {
-    controls.update(dt); if (!view.orbiting) tags(); countdown(game.world.swarm.count); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis); }
+    controls.update(dt); if (!view.orbiting) tags(); countdown(game.world.swarm.count); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis, nextDoor()); }
     for (const b of [...bits]) { b.life -= dt; b.v.y -= dt * 2.6; b.v.multiplyScalar(1 - dt * 0.9); b.m.position.addScaledVector(b.v, dt); b.m.rotation.set(t * b.spin, t * b.spin * 0.7, 0); if (b.life < 0 || b.m.position.y < 0) { view.scene.remove(b.m); bits.splice(bits.indexOf(b), 1); } }
-  } else { view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
+  } else { neighbours(0, 0, 0, false); view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
   view.render(t, dt);
   frames++; since += real; if (since > 1) { $('fps').textContent = `${Math.round(frames / since)} fps`; frames = 0; since = 0; }
 });

@@ -50,4 +50,5 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 - `shared`: the rules, campaign and prices. The server and solo mode use the same code.
 - `server`: multiplayer, invite code and saves.
 - `client`: the 3D world and menus. All art and sound is made in code.
+  The neighbours' hardbass is in `client/src/neighbours.ts`: about 3.5 minutes of music, then 100 seconds of quiet.
 - `deploy`: Caddy config and steps for hosting at home.
