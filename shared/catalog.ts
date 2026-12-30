@@ -112,7 +112,7 @@ export const MODES: { id: Mode; name: string; level: number; about: string }[] =
   { id: 'build', name: 'Products', level: 1, about: 'Works on everything in development.' },
   { id: 'rent', name: 'Rental', level: 5, about: 'Steady money for spare computing power.' },
   { id: 'mine', name: 'Mining', level: 7, about: 'Digs GigaCoin. Sell when the price is high.' },
-  { id: 'train', name: 'Training', level: 8, about: 'Trains the next version of your AI model.' },
+  { id: 'train', name: 'Training', level: 8, about: 'Trains your house model, and helps in the AI lab.' },
   { id: 'ai', name: 'AI platform', level: 9, about: 'Answers questions from your AI customers.' },
 ];
 export const RATE = { rent: 0.11, ai: 0.3, coin: 0.0014, power: 3 / 60 };
@@ -130,9 +130,9 @@ export const STAFF_NAMES = ['Sprocket', 'Biscuit', 'Lumen', 'Pixel', 'Gasket', '
 export interface Place { name: string; w: number; d: number; h: number; price: number; level: number; blocked: [number, number, number, number][] }
 export const PLACES: Place[] = [
   { name: 'Spare garage', w: 9, d: 7, h: 3.3, price: 0, level: 1, blocked: [[-1.9, 3.05, 2.1, 0.85], [0.6, 3.18, 1.7, 0.6]] },
-  { name: 'Old warehouse', w: 17, d: 13, h: 4.6, price: 25000, level: 4, blocked: [] },
-  { name: 'Data hall', w: 28, d: 20, h: 5.5, price: 450000, level: 7, blocked: [] },
-  { name: 'Gigawatt campus', w: 42, d: 30, h: 8, price: 12000000, level: 10, blocked: [] },
+  { name: 'Old warehouse', w: 17, d: 13, h: 4.6, price: 16000, level: 4, blocked: [] },
+  { name: 'Data hall', w: 28, d: 20, h: 5.5, price: 260000, level: 7, blocked: [] },
+  { name: 'Gigawatt campus', w: 42, d: 30, h: 8, price: 9000000, level: 10, blocked: [] },
 ];
 
 // ---------- Products ----------
@@ -154,8 +154,8 @@ export const GENRES: Genre[] = [
 export const GENRE = Object.fromEntries(GENRES.map(x => [x.id, x])) as Record<string, Genre>;
 export const PRICES = ['Low', 'Normal', 'High'];
 export const SCOPES = [
-  { name: 'Small', work: 600, total: 900, level: 1 }, { name: 'Medium', work: 4000, total: 4200, level: 3 },
-  { name: 'Large', work: 30000, total: 21000, level: 5 }, { name: 'Huge', work: 220000, total: 100000, level: 7 },
+  { name: 'Small', work: 600, total: 1200, level: 1 }, { name: 'Medium', work: 4000, total: 5600, level: 3 },
+  { name: 'Large', work: 30000, total: 25000, level: 5 }, { name: 'Huge', work: 220000, total: 100000, level: 7 },
   { name: 'Colossal', work: 1600000, total: 640000, level: 10 },
 ];
 export const HALF_LIFE = 480;

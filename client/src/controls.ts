@@ -7,6 +7,8 @@ import { planUpgrades } from '../../shared/upgrade.ts';
 import { prefs } from './prefs';
 import { EMOTES } from '../../shared/style.ts';
 import { CARRY_DISCOUNT, CRISES } from '../../shared/crew.ts';
+import { LAB_LEVEL } from '../../shared/lab.ts';
+import { choice } from './ui/panels';
 import type { Cable, CableKind, Crate, Machine } from '../../shared/types.ts';
 import { cash, cmd, game, held, me } from './game';
 import { play, wake } from './sound';
@@ -126,6 +128,7 @@ export class Controls {
     wake();
     if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('board'); } return; }
     if (e.code === 'KeyO' && !e.repeat && game.world.level >= 13) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('orbit'); return; }
+    if (e.code === 'KeyL' && !e.repeat && game.world.level >= LAB_LEVEL) { if (this.ui.isOpen()) this.ui.close(); else { choice.tab = 'ai'; this.ui.open('board'); } return; }
     if (e.code === 'KeyB' && !e.repeat) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('shop'); return; }
     if (this.ui.isOpen()) { if (e.code === 'KeyE' && !e.repeat) this.ui.close(); return; }
     this.keys.add(e.code);

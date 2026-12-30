@@ -32,7 +32,7 @@ export function guide(w: World, me = ''): Hint | null {
   const wires = cables(6, 0); if (wires) return wires;
   if (!made) return { step: 9, title: 'Plan your first product', text: 'Press Tab and open Products. Pick a genre, set the three values and press Start.', tab: 'products' };
   if (made + w.projects.length < 2 && w.products.length) return { step: 10, title: 'Make a second product', text: 'The review of the first one tells you which values to change. Press Tab and open Products.', tab: 'products' };
-  if (racks.length < 2) return w.money < DEF.rack1.price ? { step: 10, title: 'Your product is being built', text: 'Watch the bar at the bottom right. It launches by itself and then earns money every minute.' } : buy(11, 'rack1', 'second rack', 'More racks build products faster.', 'Racks');
+  if (racks.length < 2) return w.money < DEF.rack1.price ? { step: 10, title: 'Your product is being built', text: 'Watch the bar at the bottom right. It launches by itself and then earns money every minute. Meanwhile, press L and train your first AI model.' } : buy(11, 'rack1', 'second rack', 'More racks build products faster.', 'Racks');
   const second = parts(11, 1) ?? cables(12, 1); if (second) return second;
   return made < 2 ? { step: 12, title: 'Make a second product', text: 'Press Tab and open Products.', tab: 'products' } : null;
 }
