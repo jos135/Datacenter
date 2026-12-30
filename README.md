@@ -11,6 +11,8 @@ A co-op data center tycoon game for the browser. Up to four friends share one co
 
 To let friends join over the internet, follow [deploy/README.md](deploy/README.md).
 
+The start screen can also open an example: a full campus with 80 racks. On your own server, type a company name and choose **Start with a full campus**.
+
 Companies are saved in the `saves` folder, with backups. Copy that folder to move them to another PC. A company pauses when nobody is online.
 
 ## Controls

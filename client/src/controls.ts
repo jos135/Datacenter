@@ -60,7 +60,7 @@ export class Controls {
     if (button !== 0) return;
     if (p) {
       if (p.why) { this.ui.toast(p.why, 'bad'); play('no'); return; }
-      if (p.id !== undefined) { cmd({ c: 'move', id: p.id, x: p.x, z: p.z, r: p.r }); this.placing = null; } else { cmd({ c: p.carry ? 'order' : 'place', kind: p.kind, x: p.x, z: p.z, r: p.r }); if (!['rack', 'hub', 'desk'].includes(DEF[p.kind].role)) this.placing = null; }
+      if (p.id !== undefined) { cmd({ c: 'move', id: p.id, x: p.x, z: p.z, r: p.r }); this.placing = null; } else { cmd({ c: p.carry ? 'order' : 'place', kind: p.kind, x: p.x, z: p.z, r: p.r }); if (p.carry || !['rack', 'hub', 'desk'].includes(DEF[p.kind].role)) this.placing = null; }
     } else if (c) { if (a.machine) cmd({ c: 'cplug', id: a.machine.id }); else if (a.floor) { cmd({ c: 'cpoint', x: a.floor.x, z: a.floor.z }); play('click'); } }
     else if (a.board || a.machine || a.loose || a.crate || carried()) this.use();
   }

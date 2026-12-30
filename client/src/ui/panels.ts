@@ -1,9 +1,9 @@
 import { store } from '../net';
-import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWork, MODES, PART, PART_TYPE_NAME, PARTS, PLACES, PRICES, productSlots, projectSlots, RATE, ROLES, SCOPES } from '../../../shared/catalog.ts';
+import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWork, MODES, nextUp, PART, PART_TYPE_NAME, PARTS, PLACES, PRICES, productSlots, projectSlots, RATE, ROLES, SCOPES } from '../../../shared/catalog.ts';
 import { LEVELS } from '../../../shared/campaign.ts';
 import { spiritBoost } from '../../../shared/crew.ts';
 import { COPIED, dealGoal, dealText, rank, RIVALS, VIRAL } from '../../../shared/market.ts';
-import { costOf, names, partCost, saleValue } from '../../../shared/commands.ts';
+import { costOf, names, partCost, saleValue, upgradeCost } from '../../../shared/commands.ts';
 import { knows, PERKS, perkChoice, TOPICS } from '../../../shared/research.ts';
 import { productName } from '../../../shared/names.ts';
 import { projectSpeed, rackSpec, updateDue } from '../../../shared/sim.ts';
@@ -39,23 +39,26 @@ const fact = (label: string, value: string, note = '') => `<div><small>${label}<
 
 export function shop(w: World) {
   const groups = [...new Set(DEFS.filter(d => d.level <= w.level + 3).map(d => d.group))];
-  const items = DEFS.filter(d => d.group === choice.shop && d.level <= w.level + 3).map(d => {
+  const card = (d: (typeof DEFS)[number]) => {
     const lock = d.level > w.level, price = costOf(w, d.id), poor = w.money < price;
     return `<div class="item ${lock ? 'lock' : ''}"><strong>${d.name}</strong><span>${d.about}</span><footer><span class="${poor && !lock ? 'err' : 'cash'}">${cash(price)}</span>${lock ? `<small>Level ${d.level}</small>` : act('place', 'Place', d.id, 'main', poor)}</footer></div>`;
-  }).join('');
-  return `<div class="card sheet slim">${head('Shop', w)}<div class="tabs">${groups.map(g => act('shop', g, g, g === choice.shop ? 'on' : '')).join('')}</div><main><div class="grid">${items}</div></main></div>`;
+  }, list = DEFS.filter(d => d.group === choice.shop && d.level <= w.level + 3), heads: Record<string, string> = { source: 'Supply', mix: 'Combiners: many lines into one', hub: 'Splitters: one line into many' };
+  const items = [undefined, ...Object.keys(heads)].map(k => { const part = list.filter(d => (k ? d.role === k : !heads[d.role])); return part.length ? `${k ? `<h3>${heads[k]}</h3>` : ''}<div class="grid">${part.map(card).join('')}</div>` : ''; }).join('');
+  return `<div class="card sheet slim">${head('Shop', w)}<div class="tabs">${groups.map(g => act('shop', g, g, g === choice.shop ? 'on' : '')).join('')}</div><main>${items}</main></div>`;
 }
 
-const need: Record<string, string> = { 'No power': 'Run a power cable (C) to a generator or power strip.', 'No cooling': 'Run a coolant hose (C) to a chiller or manifold.', 'No network': 'Run a network cable (C) to a modem or switch.', 'Low power': 'The generators give less than the racks use. Add one, or the fuse will blow.', 'Too hot': 'The chillers cool less than the racks heat. Add one.', 'Slow network': 'The modem serves more racks than it can handle. Add one.' };
+const need: Record<string, string> = { 'No power': 'Run a power cable (C) to a generator or power strip.', 'No cooling': 'Run a coolant hose (C) to a chiller or manifold.', 'No network': 'Run a network cable (C) to a modem or switch.', 'Low power': 'The generators give less than the racks use. Add one and join them with a combiner, or the fuse will blow.', 'Too hot': 'The chillers cool less than the racks heat. Add one and join them with a combiner.', 'Slow network': 'The modem serves more racks than it can handle. Add one.' };
 export function machine(w: World, id: number) {
   const m = w.machines.find(q => q.id === id); if (!m) return '';
   const d = DEF[m.kind], sell = m.kind === 'core' ? '' : choice.sell === m.id ? send({ c: 'sell', id }, `Really sell for ${cash(saleValue(m))}`, 'warn') : act('sell', `Sell for ${cash(saleValue(m))}`, id);
-  const foot = `<div class="pick" style="margin-top:16px">${act('move', 'Move', id)}${sell}</div>`;
+  const up = nextUp(m.kind), price = up ? upgradeCost(w, m) : 0;
+  const foot = `${up && up.level <= w.level + 3 ? `<div class="row" style="margin-top:16px"><div><strong>Upgrade to ${up.name.toLowerCase()}</strong><br><small>${up.about} It keeps its place${m.slots ? ', parts' : ''} and cables.</small></div>${up.level > w.level ? `<small>Level ${up.level}</small>` : send({ c: 'upgrade', id }, cash(price), 'main', w.money < price)}</div>` : ''}<div class="pick" style="margin-top:16px">${act('move', 'Move', id)}${sell}</div>`;
   if (m.slots) return rackPanel(w, m, foot);
   const s = m.s, unit = d.feeds === 'network' ? 'racks' : 'kW';
   let body = `<p>${d.about}</p>`;
   if (m.fault) body += `<p class="note">${FAULTS[m.fault.type].name}. Close this and hold E to repair it.</p>`;
   if (d.feeds && s) body += `<div class="facts" style="margin-top:12px">${fact('In use on this line', `${Math.round(s.load * s.cap * 10) / 10} ${unit}`)}${fact('Available on this line', `${s.cap} ${unit}`)}${fact('Sockets in use', `${w.cables.filter(c => c.a === id || c.b === id).length} of ${d.ports}`)}</div>${bar(s.load, s.load > 1 ? '#ff7a6e' : '')}`;
+  if (d.ins) { const joined = w.cables.filter(c => c.a === id || c.b === id).map(c => w.machines.find(q => q.id === (c.a === id ? c.b : c.a))).filter(q => q && DEF[q.kind].role === 'source'); body += `<h3>Joined here</h3>${joined.map(q => `<div class="row"><div>${DEF[q!.kind].name}</div><small>${q!.fault ? 'Broken' : `${DEF[q!.kind].capacity} ${unit}, ${Math.round(d.bonus! * 100)}% extra`}</small></div>`).join('') || `<p>Nothing yet. Pull a cable (C) from ${{ power: 'a generator', coolant: 'a chiller', network: 'a modem' }[d.feeds!]} to this machine.</p>`}`; }
   if (d.role === 'desk') body += m.worker ? `<div class="row" style="margin-top:12px"><div><strong>${m.worker.name}</strong><br><small>${ROLES[m.worker.role].name}. ${ROLES[m.worker.role].about}</small></div>${send({ c: 'fire', id }, 'Let go')}</div>`
     : `<h3>Hire someone</h3>${(['technician', 'developer', 'marketer'] as const).map(r => `<div class="row"><div><strong>${ROLES[r].name}</strong><br><small>${ROLES[r].about} ${cash(ROLES[r].wage * (1 + w.location * 1.5))} a minute.</small></div>${send({ c: 'hire', id, role: r }, `Hire for ${cash(ROLES[r].fee)}`, 'main', w.money < ROLES[r].fee)}</div>`).join('')}`;
   if (m.kind === 'core') body += `<p style="margin:12px 0">${w.core.stage} of ${CORE.length} stages complete.</p>${act('tab', 'Open the Mission Board', 'core', 'main')}`;
@@ -187,5 +190,5 @@ export function wardrobe(w: World) {
 }
 export function menu(w: World, high: boolean, solo: boolean) {
   const keys = [['W A S D', 'Walk'], ['Shift', 'Run'], ['Mouse', 'Look (click the view first, or drag)'], ['Click', 'Place, lay or plug in'], ['E', 'Open, use, or hold to repair'], ['B', 'Shop'], ['Tab', 'Mission Board'], ['C', 'Pull, lay and connect a cable'], ['T', 'While placing: carry it yourself for 15% off'], ['H', 'High five'], ['4 5 6', 'Wave, dance or cheer'], ['V', 'See your own robot'], ['Q', 'Undo the last cable point'], ['X', 'Put a cable down, or remove one'], ['R', 'Turn a machine'], ['G', 'Move a machine'], ['F', 'Point something out to your team'], ['Enter', 'Chat']];
-  return `<div class="card sheet slim">${head(esc(w.name), w)}<main><div class="pick">${act('quality', `Graphics: ${high ? 'high' : 'low'}`)}${act('mute', `Sound: ${muted ? 'off' : 'on'}`)}${act('music', `Music: ${musicOn ? 'on' : 'off'}`)}${act('guide', `Guide: ${choice.guide ? 'on' : 'off'}`)}${act('open', 'Wardrobe', 'wardrobe')}${act('leave', 'Save and leave', '', 'warn')}</div><p style="margin:12px 0"><small>${solo ? 'This company is saved in this browser only.' : 'This company is saved on the game server every 20 seconds, and when everyone leaves.'}</small></p><h3>In the company now</h3><p>${game.players.map(p => esc(p.name)).join(', ')}</p><h3>Controls</h3>${keys.map(([a, b]) => `<div class="row"><div>${b}</div><kbd>${a}</kbd></div>`).join('')}</main></div>`;
+  return `<div class="card sheet slim">${head(esc(w.name), w)}<main><div class="pick">${act('quality', `Graphics: ${high ? 'high' : 'low'}`)}${act('mute', `Sound: ${muted ? 'off' : 'on'}`)}${act('music', `Music: ${musicOn ? 'on' : 'off'}`)}${act('guide', `Guide: ${choice.guide ? 'on' : 'off'}`)}${act('open', 'Wardrobe', 'wardrobe')}${act('leave', 'Save and leave', '', 'warn')}</div><p style="margin:12px 0"><small>${game.link?.example ? 'This is the example campus. Try anything you like: changes here are not kept, and your own company is safe.' : solo ? 'This company is saved in this browser only.' : 'This company is saved on the game server every 20 seconds, and when everyone leaves.'}</small></p><h3>In the company now</h3><p>${game.players.map(p => esc(p.name)).join(', ')}</p><h3>Controls</h3>${keys.map(([a, b]) => `<div class="row"><div>${b}</div><kbd>${a}</kbd></div>`).join('')}</main></div>`;
 }

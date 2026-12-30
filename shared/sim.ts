@@ -55,12 +55,15 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function utilities(w: World, dt: number, emit: Emit) {
   const racks = w.machines.filter(m => DEF[m.kind].role === 'rack');
+  const byId = new Map(w.machines.map(m => [m.id, m]));
   const specs = new Map(racks.map(m => [m.id, rackSpec(m)]));
   const share: Record<CableKind, Map<number, number>> = { power: new Map(), coolant: new Map(), network: new Map() };
   for (const kind of ['power', 'coolant', 'network'] as const) {
     const find = groups(w, kind), cap = new Map<number, number>(), use = new Map<number, number>();
+    const joined = new Map<number, number>();
+    for (const c of w.cables) if (c.kind === kind && c.b !== null) for (const [box, src] of [[c.a, c.b], [c.b, c.a]]) { const b = DEF[byId.get(box)?.kind ?? '']?.bonus; if (b) joined.set(src, Math.max(joined.get(src) ?? 0, b)); }
     const add = (map: Map<number, number>, k: number, v: number) => map.set(k, (map.get(k) ?? 0) + v);
-    for (const m of w.machines) { const d = DEF[m.kind]; if (d.role === 'source' && d.feeds === kind && !m.fault) add(cap, find(m.id), d.capacity! * (kind === 'coolant' && w.heat && w.heat.wait <= 0 ? (knows(w, 'calm') ? 1 - (1 - HEAT) / 2 : HEAT) : 1) * (kind === 'coolant' ? fx(w, 'airflow', 1.15) : kind === 'power' ? fx(w, 'fuses', 1.15) : 1)); }
+    for (const m of w.machines) { const d = DEF[m.kind]; if (d.role === 'source' && d.feeds === kind && !m.fault) add(cap, find(m.id), d.capacity! * (1 + (joined.get(m.id) ?? 0)) * (kind === 'coolant' && w.heat && w.heat.wait <= 0 ? (knows(w, 'calm') ? 1 - (1 - HEAT) / 2 : HEAT) : 1) * (kind === 'coolant' ? fx(w, 'airflow', 1.15) : kind === 'power' ? fx(w, 'fuses', 1.15) : 1)); }
     for (const m of racks) { const s = specs.get(m.id)!; if (!s.missing && !m.fault) add(use, find(m.id), kind === 'network' ? 1 : s.watts / 1000); }
     for (const m of racks) { const g = find(m.id), c = cap.get(g) ?? 0, u = use.get(g) ?? 0; share[kind].set(m.id, c <= 0 ? 0 : u <= c ? 1 : c / u); }
     for (const m of w.machines) {

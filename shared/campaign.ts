@@ -10,7 +10,7 @@ const launches = (w: World) => w.counts.launches.app + w.counts.launches.game + 
 const goal = (text: string, target: number, value: Goal['value'], hint: string, money = false): Goal => ({ text, target, value, hint, money });
 const move = (i: number) => goal(`Move to the ${PLACES[i].name.toLowerCase()}`, 1, w => (w.location >= i ? 1 : 0), 'Open the Mission Board, then Expand.');
 const racksUp = (n: number) => goal(`Run ${n} racks at once`, n, running, 'Every rack needs parts, power, cooling and network.');
-const compute = (n: number) => goal(`Reach ${n.toLocaleString('en-US')} compute`, n, w => w.compute, 'Add racks and better cards. Watch power, cooling and network.');
+const compute = (n: number) => goal(`Reach ${n.toLocaleString('en-US')} compute`, n, w => w.compute, 'Add racks and better cards. A combiner joins several generators or chillers into one strong line.');
 
 export const LEVELS: Level[] = [
   { name: 'Spare Garage', chapter: 'The garage', reward: 1000, story: 'One empty garage, one big idea and just enough savings for a first rack.', goals: [

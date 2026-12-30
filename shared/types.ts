@@ -45,6 +45,7 @@ export type Command =
   | { c: 'place'; kind: string; x: number; z: number; r: number }
   | { c: 'move'; id: number; x: number; z: number; r: number }
   | { c: 'sell'; id: number }
+  | { c: 'upgrade'; id: number }
   | { c: 'part'; id: number; slot: number; part: string | null }
   | { c: 'fill'; id: number }
   | { c: 'mode'; id: number; mode: Mode }

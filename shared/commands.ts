@@ -1,5 +1,5 @@
 import { productName } from './names.ts';
-import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
+import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, nextUp, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
 import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { acceptDeal } from './market.ts';
 import { choosePerk, fx, study } from './research.ts';
@@ -39,12 +39,15 @@ export const cableLength = (pts: Vec2[]) => pts.slice(1).reduce((s, q, i) => s +
 
 /** Every product name in use. */
 export const names = (w: World) => [...w.products, ...w.projects].map(p => p.name);
-export function freePort(w: World, m: Machine, kind: CableKind): number {
+/** `input` picks a side of a combiner. Without it, an outlet comes first. */
+export function freePort(w: World, m: Machine, kind: CableKind, input?: boolean): number {
   const d = DEF[m.kind];
   if (d.role !== 'rack' && d.feeds !== kind) return -1;
   const used = new Set(w.cables.filter(c => c.kind === kind).flatMap(c => [c.a === m.id ? c.pa : -1, c.b === m.id ? c.pb : -1]));
-  for (let i = 0; i < d.ports; i++) if (!used.has(i)) return i;
-  return -1;
+  const ins = d.ins ?? 0, free = (from: number, to: number) => { for (let i = from; i < to; i++) if (!used.has(i)) return i; return -1; };
+  if (!ins) return free(0, d.ports);
+  const out = input ? -1 : free(ins, d.ports);
+  return out < 0 && input !== false ? free(0, ins) : out;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : no('Bad number.'));
@@ -58,6 +61,7 @@ const partsValue = (m: Machine) => (m.slots ?? []).reduce((s, q) => s + (q ? PAR
 export const costOf = (w: World, kind: string) => Math.round(DEF[kind].price * fx(w, 'penny', 0.92));
 export const partCost = (w: World, price: number) => Math.round(price * fx(w, 'tinker', 0.92));
 export const reach = (w: World) => MAX_CABLE * fx(w, 'clips', 1.5);
+export const upgradeCost = (w: World, m: Machine) => Math.max(0, costOf(w, nextUp(m.kind)!.id) - Math.floor(DEF[m.kind].price * RESALE));
 export const saleValue = (m: Machine) => Math.floor((DEF[m.kind].price + partsValue(m)) * RESALE);
 
 /** Carries out one request from a player. Throws Refused with a readable reason. */
@@ -191,15 +195,29 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       return;
     }
     case 'cplug': {
-      const q = mine(), m = find(c.id), port = freePort(w, m, q.kind);
+      const q = mine(), m = find(c.id), a = find(q.a), feeder = (d: Machine) => ['source', 'mix'].includes(DEF[d.kind].role);
       if (m.id === q.a) no('That is where the cable starts.');
-      if (port < 0) no('No free socket for this cable.');
-      const done: Cable = { ...q, b: m.id, pb: port, holder: null }, len = cableLength(route(w, done));
+      // Sources go into the back of a combiner. Everything else is fed from its front.
+      let pa = q.pa; const ins = DEF[a.kind].ins, mix = !!DEF[m.kind].ins, start = !!ins && DEF[m.kind].role === 'source';
+      if (ins && start !== q.pa < ins) { pa = freePort(w, a, q.kind, start); if (pa < 0) no(start ? 'Every input of the combiner is in use.' : 'Every outlet of the combiner is in use.'); }
+      const port = freePort(w, m, q.kind, mix ? feeder(a) : undefined);
+      if (port < 0) no(mix ? `Every ${feeder(a) ? 'input' : 'outlet'} of the combiner is in use.` : 'No free socket for this cable.');
+      const done: Cable = { ...q, pa, b: m.id, pb: port, holder: null }, len = cableLength(route(w, done));
       if (len > reach(w)) no('The cable is not long enough.');
       pay(w, len * CABLE[q.kind].price * fx(w, 'clips', 0.5));
       stat(w, me.name).cables++;
       if (q.from && q.from !== me.name) { together(w, [q.from, me.name], 6); emit({ type: 'good', text: `${q.from} and ${me.name} laid a cable together.` }); }
       delete (done as Partial<Cable>).from; delete q.from; Object.assign(q, done); emit({ type: 'toast', text: '', sound: 'plug' });
+      return;
+    }
+    case 'upgrade': {
+      const m = find(c.id), old = DEF[m.kind], d = nextUp(m.kind) ?? no('This is the best one.');
+      unlock(w, d.level); if (m.fault) no('Repair it first.');
+      const why = placeProblem(w, d.id, m.x, m.z, m.r, m.id); if (why) no(`The ${d.name.toLowerCase()} is bigger. ${why}`);
+      pay(w, upgradeCost(w, m));
+      // The outlets of a bigger combiner come after its extra inputs.
+      const shift = (d.ins ?? 0) - (old.ins ?? 0); if (shift) for (const q of w.cables) { if (q.a === m.id && q.pa >= old.ins!) q.pa += shift; if (q.b === m.id && q.pb >= old.ins!) q.pb += shift; }
+      m.kind = d.id; emit({ type: 'good', text: `${me.name} upgraded to a ${d.name.toLowerCase()}.`, sound: 'place' });
       return;
     }
     case 'ccut': { const i = w.cables.findIndex(x => x.id === c.id); if (i < 0) no('That cable is gone.'); w.cables.splice(i, 1); emit({ type: 'toast', text: '', sound: 'plug' }); return; }

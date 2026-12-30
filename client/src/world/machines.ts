@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BAYS, DEF, PART } from '../../../shared/catalog.ts';
 import type { Machine } from '../../../shared/types.ts';
 import { decor, isDecor } from './decor';
+import { device } from './devices';
 import { led, M, rotor, std } from './materials';
 import { box, cyl, decal, mesh, screen, type Draw, type V3 } from './shapes';
 
@@ -60,8 +61,8 @@ function slotUnit(kind: Slot, light: THREE.Material, level = 0) {
 
 /** A rack with its parts. The lights show its job, and go out when it stands still. */
 export function rack(m: Machine, number: number, on: boolean) {
-  const g = new THREE.Group(), mode = on ? m.mode ?? 'build' : 'off', light = modeGlow[mode], level = Number(m.kind.at(-1));
-  const shell = level === 1 ? M.black : level === 2 ? std('#31475c', 0.35, 0.6) : std('#dfe4e6', 0.35, 0.2), post = level === 3 ? M.steel : std('#2b323b', 0.35, 0.6);
+  const g = new THREE.Group(), mode = on ? m.mode ?? 'build' : 'off', light = modeGlow[mode];
+  const [color, rough, metal, edge] = ({ rack1: ['#1a1e24', 0.42, 0.55, '#2b323b'], rack4: ['#5a4632', 0.5, 0.35, '#2b323b'], rack2: ['#31475c', 0.35, 0.6, '#2b323b'], rack5: ['#1f5a55', 0.35, 0.55, '#a9b2ba'], rack3: ['#dfe4e6', 0.35, 0.2, '#a9b2ba'], rack6: ['#3a2a63', 0.3, 0.6, '#c87544'], rack7: ['#0b0d12', 0.12, 0.9, '#e8b64a'] } as Record<string, [string, number, number, string]>)[m.kind], shell = std(color, rough, metal), post = std(edge, 0.34, 0.75);
   g.add(box(W, 0.09, D, M.dark, [0, 0.05, 0], 0.02), box(W, 0.07, D, shell, [0, H - 0.035, 0], 0.02));
   for (const s of [-1, 1]) {
     g.add(box(0.03, H - 0.12, D - 0.02, shell, [s * (W / 2 - 0.015), H / 2, 0], 0.01), box(0.055, H - 0.14, 0.05, post, [s * (W / 2 - 0.03), H / 2, D / 2 - 0.02], 0.014), box(0.01, H - 0.3, 0.008, light, [s * (W / 2 - 0.022), H / 2, D / 2 + 0.007], 0.003));
@@ -234,6 +235,7 @@ function core(stage: number) {
 export function buildMachine(m: Machine, number = 1, on = false, stage = 0): THREE.Group {
   const n = Number(m.kind.at(-1));
   if (m.slots) return rack(m, number, on);
+  const later = device(m.kind, { fan, upFan, feet }); if (later) return later.sockets ? sockets(later.g, m.kind) : later.g;
   if (m.kind.startsWith('gen')) return sockets([generator1, generator2, generator3, generator4][n - 1](), m.kind);
   if (m.kind.startsWith('cool')) return sockets([cooler1, cooler2, cooler3, cooler4][n - 1](), m.kind);
   if (m.kind.startsWith('net')) return sockets(modem(n), m.kind);

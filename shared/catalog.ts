@@ -23,31 +23,61 @@ export const PARTS: Part[] = [
 export const PART = Object.fromEntries(PARTS.map(x => [x.id, x])) as Record<string, Part>;
 
 // ---------- Machines ----------
-export type Role3 = 'rack' | 'source' | 'hub' | 'desk' | 'dock' | 'coffee' | 'core' | 'decor';
+export type Role3 = 'rack' | 'source' | 'hub' | 'mix' | 'desk' | 'dock' | 'coffee' | 'core' | 'decor';
 export interface Def {
   id: string; name: string; group: string; role: Role3; price: number; level: number; w: number; d: number; h: number; about: string;
-  feeds?: CableKind; capacity?: number; ports: number; boost?: number; solid: boolean; fault?: string;
+  feeds?: CableKind; capacity?: number; ports: number; boost?: number; /** A combiner: how many of its sockets take in, and what it adds to every machine that feeds it. */ ins?: number; bonus?: number; solid: boolean; fault?: string;
 }
 const m = (id: string, name: string, group: string, role: Role3, price: number, level: number, w: number, d: number, h: number, about: string, x: Partial<Def> = {}): Def =>
   ({ id, name, group, role, price, level, w, d, h, about, ports: 0, solid: true, ...x });
 export const DEFS: Def[] = [
   m('rack1', 'Starter rack', 'Racks', 'rack', 600, 1, 0.8, 1, 2.3, 'Holds eight parts.', { ports: 1, boost: 1, fault: 'card' }),
+  m('rack4', 'Workshop rack', 'Racks', 'rack', 2200, 3, 0.8, 1, 2.3, 'Same bays, 12% more output.', { ports: 1, boost: 1.12, fault: 'card' }),
   m('rack2', 'Pro rack', 'Racks', 'rack', 7000, 5, 0.8, 1, 2.3, 'Same bays, 25% more output.', { ports: 1, boost: 1.25, fault: 'card' }),
+  m('rack5', 'Blade rack', 'Racks', 'rack', 38000, 7, 0.8, 1, 2.3, 'Same bays, 40% more output.', { ports: 1, boost: 1.4, fault: 'card' }),
   m('rack3', 'Titan rack', 'Racks', 'rack', 110000, 8, 0.8, 1, 2.3, 'Same bays, 60% more output.', { ports: 1, boost: 1.6, fault: 'card' }),
+  m('rack6', 'Nova rack', 'Racks', 'rack', 650000, 10, 0.8, 1, 2.3, 'Same bays, 90% more output.', { ports: 1, boost: 1.9, fault: 'card' }),
+  m('rack7', 'Singularity rack', 'Racks', 'rack', 3000000, 12, 0.8, 1, 2.3, 'Same bays, 140% more output.', { ports: 1, boost: 2.4, fault: 'card' }),
   m('gen1', 'Diesel generator', 'Power', 'source', 800, 1, 1.6, 0.9, 1.5, 'Gives 5 kW.', { feeds: 'power', capacity: 5, ports: 2, fault: 'fuse' }),
+  m('gen5', 'Silent generator', 'Power', 'source', 2600, 3, 1.7, 0.9, 1.5, 'Gives 12 kW.', { feeds: 'power', capacity: 12, ports: 2, fault: 'fuse' }),
   m('gen2', 'Twin generator', 'Power', 'source', 7500, 4, 2, 1, 1.7, 'Gives 24 kW.', { feeds: 'power', capacity: 24, ports: 3, fault: 'fuse' }),
+  m('gen6', 'Gas turbine', 'Power', 'source', 32000, 6, 2.6, 1.2, 1.8, 'Gives 60 kW.', { feeds: 'power', capacity: 60, ports: 3, fault: 'fuse' }),
   m('gen3', 'Grid transformer', 'Power', 'source', 90000, 7, 2, 1.4, 2.2, 'Gives 120 kW.', { feeds: 'power', capacity: 120, ports: 4, fault: 'fuse' }),
+  m('gen7', 'Substation', 'Power', 'source', 500000, 9, 2.8, 1.8, 2.6, 'Gives 350 kW.', { feeds: 'power', capacity: 350, ports: 5, fault: 'fuse' }),
   m('gen4', 'Pocket reactor', 'Power', 'source', 2500000, 10, 2.6, 2.6, 3, 'Gives 900 kW.', { feeds: 'power', capacity: 900, ports: 6, fault: 'fuse' }),
+  m('gen8', 'Twin reactor', 'Power', 'source', 8000000, 11, 4.4, 2.6, 3.2, 'Gives 2,500 kW.', { feeds: 'power', capacity: 2500, ports: 8, fault: 'fuse' }),
   m('hubp', 'Power strip', 'Power', 'hub', 80, 1, 0.8, 0.3, 0.2, 'Splits power over six sockets.', { feeds: 'power', ports: 6, solid: false }),
+  m('hubp2', 'Power panel', 'Power', 'hub', 900, 5, 1.5, 0.3, 0.2, 'A splitter. One line in, 11 out.', { feeds: 'power', ports: 12, solid: false }),
+  m('hubp3', 'Busbar', 'Power', 'hub', 25000, 9, 2.6, 0.3, 0.2, 'A splitter. One line in, 19 out.', { feeds: 'power', ports: 20, solid: false }),
+  m('mixp1', 'Power combiner', 'Power', 'mix', 350, 2, 1.0, 0.6, 1.1, 'Joins up to 3 power sources into one line with 2 outlets. Everything that feeds it gives 5% more.', { feeds: 'power', ports: 5, ins: 3, bonus: 0.05 }),
+  m('mixp2', 'Power switchboard', 'Power', 'mix', 12000, 6, 1.7, 0.6, 1.5, 'Joins up to 6 power sources into one line with 4 outlets. Everything that feeds it gives 10% more.', { feeds: 'power', ports: 10, ins: 6, bonus: 0.1 }),
+  m('mixp3', 'Grid control room', 'Power', 'mix', 400000, 10, 2.8, 0.6, 1.9, 'Joins up to 12 power sources into one line with 8 outlets. Everything that feeds it gives 15% more.', { feeds: 'power', ports: 20, ins: 12, bonus: 0.15 }),
   m('cool1', 'Small chiller', 'Cooling', 'source', 700, 1, 0.9, 0.8, 1.6, 'Cools 5 kW.', { feeds: 'coolant', capacity: 5, ports: 2, fault: 'leak' }),
+  m('cool5', 'Tower chiller', 'Cooling', 'source', 2400, 3, 0.9, 0.9, 2.1, 'Cools 12 kW.', { feeds: 'coolant', capacity: 12, ports: 2, fault: 'leak' }),
   m('cool2', 'Twin chiller', 'Cooling', 'source', 6500, 4, 1.5, 0.9, 1.8, 'Cools 24 kW.', { feeds: 'coolant', capacity: 24, ports: 3, fault: 'leak' }),
+  m('cool6', 'Long chiller', 'Cooling', 'source', 28000, 6, 2.6, 1.1, 1.7, 'Cools 60 kW.', { feeds: 'coolant', capacity: 60, ports: 3, fault: 'leak' }),
   m('cool3', 'Fan chiller', 'Cooling', 'source', 80000, 7, 1.8, 1.8, 2, 'Cools 120 kW.', { feeds: 'coolant', capacity: 120, ports: 4, fault: 'leak' }),
+  m('cool7', 'Ice plant', 'Cooling', 'source', 450000, 9, 2.8, 1.8, 2.6, 'Cools 350 kW.', { feeds: 'coolant', capacity: 350, ports: 5, fault: 'leak' }),
   m('cool4', 'Cooling tower', 'Cooling', 'source', 2200000, 10, 2.6, 2.6, 3, 'Cools 900 kW.', { feeds: 'coolant', capacity: 900, ports: 6, fault: 'leak' }),
+  m('cool8', 'Deep lake cooler', 'Cooling', 'source', 7000000, 11, 4.4, 2.6, 3.2, 'Cools 2,500 kW.', { feeds: 'coolant', capacity: 2500, ports: 8, fault: 'leak' }),
   m('hubc', 'Coolant manifold', 'Cooling', 'hub', 120, 1, 0.8, 0.3, 0.2, 'Splits coolant over six couplings.', { feeds: 'coolant', ports: 6, solid: false }),
+  m('hubc2', 'Wide manifold', 'Cooling', 'hub', 1000, 5, 1.5, 0.3, 0.2, 'A splitter. One line in, 11 out.', { feeds: 'coolant', ports: 12, solid: false }),
+  m('hubc3', 'Coolant trunk', 'Cooling', 'hub', 28000, 9, 2.6, 0.3, 0.2, 'A splitter. One line in, 19 out.', { feeds: 'coolant', ports: 20, solid: false }),
+  m('mixc1', 'Coolant combiner', 'Cooling', 'mix', 400, 2, 1.0, 0.6, 1.1, 'Joins up to 3 chillers into one line with 2 outlets. Everything that feeds it gives 5% more.', { feeds: 'coolant', ports: 5, ins: 3, bonus: 0.05 }),
+  m('mixc2', 'Pump station', 'Cooling', 'mix', 13000, 6, 1.7, 0.6, 1.5, 'Joins up to 6 chillers into one line with 4 outlets. Everything that feeds it gives 10% more.', { feeds: 'coolant', ports: 10, ins: 6, bonus: 0.1 }),
+  m('mixc3', 'Cooling control room', 'Cooling', 'mix', 420000, 10, 2.8, 0.6, 1.9, 'Joins up to 12 chillers into one line with 8 outlets. Everything that feeds it gives 15% more.', { feeds: 'coolant', ports: 20, ins: 12, bonus: 0.15 }),
   m('net1', 'Wall modem', 'Network', 'source', 400, 1, 0.5, 0.4, 1.3, 'Connects 4 racks.', { feeds: 'network', capacity: 4, ports: 2, fault: 'drop' }),
+  m('net4', 'Office router', 'Network', 'source', 1800, 3, 0.7, 0.5, 1.4, 'Connects 8 racks.', { feeds: 'network', capacity: 8, ports: 3, fault: 'drop' }),
   m('net2', 'Fiber cabinet', 'Network', 'source', 6000, 4, 0.7, 0.6, 1.7, 'Connects 16 racks.', { feeds: 'network', capacity: 16, ports: 3, fault: 'drop' }),
+  m('net5', 'Fiber exchange', 'Network', 'source', 35000, 6, 1.2, 0.7, 1.9, 'Connects 40 racks.', { feeds: 'network', capacity: 40, ports: 4, fault: 'drop' }),
   m('net3', 'Backbone node', 'Network', 'source', 150000, 7, 1, 0.8, 2.1, 'Connects 80 racks.', { feeds: 'network', capacity: 80, ports: 6, fault: 'drop' }),
+  m('net6', 'Satellite uplink', 'Network', 'source', 1500000, 10, 2, 2, 3, 'Connects 240 racks.', { feeds: 'network', capacity: 240, ports: 8, fault: 'drop' }),
   m('hubn', 'Network switch', 'Network', 'hub', 100, 1, 0.8, 0.3, 0.2, 'Splits network over six ports.', { feeds: 'network', ports: 6, solid: false }),
+  m('hubn2', 'Wide switch', 'Network', 'hub', 800, 5, 1.5, 0.3, 0.2, 'A splitter. One line in, 11 out.', { feeds: 'network', ports: 12, solid: false }),
+  m('hubn3', 'Core switch', 'Network', 'hub', 22000, 9, 2.6, 0.3, 0.2, 'A splitter. One line in, 19 out.', { feeds: 'network', ports: 20, solid: false }),
+  m('mixn1', 'Network combiner', 'Network', 'mix', 300, 2, 1.0, 0.6, 1.1, 'Joins up to 3 network machines into one line with 2 outlets. Everything that feeds it gives 5% more.', { feeds: 'network', ports: 5, ins: 3, bonus: 0.05 }),
+  m('mixn2', 'Load balancer', 'Network', 'mix', 10000, 6, 1.7, 0.6, 1.5, 'Joins up to 6 network machines into one line with 4 outlets. Everything that feeds it gives 10% more.', { feeds: 'network', ports: 10, ins: 6, bonus: 0.1 }),
+  m('mixn3', 'Network control room', 'Network', 'mix', 380000, 10, 2.8, 0.6, 1.9, 'Joins up to 12 network machines into one line with 8 outlets. Everything that feeds it gives 15% more.', { feeds: 'network', ports: 20, ins: 12, bonus: 0.15 }),
   m('coffee', 'Coffee machine', 'Team', 'coffee', 250, 2, 0.6, 0.5, 1.4, 'A cup makes you walk faster for 90 seconds.'),
   m('desk', 'Desk', 'Team', 'desk', 500, 4, 1.4, 0.8, 1.2, 'A place for one employee.'),
   m('dock', 'Drone dock', 'Team', 'dock', 250000, 9, 1, 1, 0.4, 'A drone that repairs without wages.', { solid: false }),
@@ -148,10 +178,17 @@ export function portPos(mc: Pick<Machine, 'kind' | 'x' | 'z' | 'r'>, kind: Cable
   const d = DEF[mc.kind];
   let lx: number, lz: number, y = 0.1, out: number;
   if (d.role === 'rack') { lx = kind === 'power' ? 0.22 : kind === 'network' ? -0.22 : 0; lz = d.d / 2 - 0.03; out = 0.24; }
-  else if (d.role === 'hub') { lx = -0.26 + (port % 3) * 0.26; lz = port < 3 ? -0.15 : 0.15; y = 0.075; out = (lz < 0 ? -1 : 1) * 0.22; }
+  else if (d.role === 'hub' || d.role === 'mix') {
+    // Splitters have sockets on both long sides. A combiner takes lines in at the back and gives them out at the front.
+    const back = d.ins ?? d.ports / 2, first = port < back, n = first ? back : d.ports - back, i = first ? port : port - back;
+    lx = (i - (n - 1) / 2) * Math.min(0.26, d.w / n); lz = (first ? -1 : 1) * d.d / 2; y = d.ins ? 0.2 : 0.075; out = (first ? -1 : 1) * (d.ins ? 0.26 : 0.22);
+  }
   else { lx = (port - (d.ports - 1) / 2) * Math.min(0.32, (d.w - 0.3) / d.ports); lz = d.d / 2; y = 0.2; out = 0.26; }
   const a = mc.r * Math.PI / 2, s = Math.round(Math.sin(a)), c = Math.round(Math.cos(a));
   const at = (px: number, pz: number): [number, number] => [mc.x + px * c + pz * s, mc.z - px * s + pz * c];
   const [x, z] = at(lx, lz), [ox, oz] = at(lx, lz + out);
   return { x, y, z, ox, oz };
 }
+
+/** The next better machine of the same kind, which can take its place with every part and cable. */
+export const nextUp = (kind: string) => { const d = DEF[kind], same = DEFS.filter(q => q.role === d.role && q.feeds === d.feeds); return ['rack', 'source', 'hub', 'mix'].includes(d.role) ? same[same.indexOf(d) + 1] : undefined; };

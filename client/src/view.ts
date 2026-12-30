@@ -209,6 +209,8 @@ export class View {
       if (t - this.boardAt > 1) { this.boardAt = t; this.drawBoard(w); }
       for (const s of this.machines.values()) if (s.alarm.visible) s.alarm.scale.setScalar(0.8 + Math.abs(Math.sin(t * 5)) * 0.6);
       if (this.frame % 10 === 1) {
+        // Numbers and small screens are too small to read from far away, so they are only drawn nearby.
+        for (const s of this.machines.values()) if (s.face) { const far = Math.hypot(s.root.position.x - this.camera.position.x, s.root.position.z - this.camera.position.z) > 13; for (const c of s.root.children) if (c !== s.alarm) c.visible = !far; }
         const near = w.machines.filter(m => m.slots && m.s?.on).map(m => ({ m, d: Math.hypot(m.x - this.camera.position.x, m.z - this.camera.position.z) })).sort((a, b) => a.d - b.d);
         this.lights.forEach((l, i) => { const n = near[i]; l.intensity = n && n.d < 9 ? 0.9 : 0; if (n) { const a = n.m.r * Math.PI / 2; l.position.set(n.m.x + Math.sin(a) * 0.82, 1.2, n.m.z + Math.cos(a) * 0.82); l.color.set(modeColor[n.m.mode ?? 'build']); } });
       }

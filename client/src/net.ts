@@ -1,10 +1,11 @@
 import { newWorld } from '../../shared/sim.ts';
 import { Room, type ToClient, type ToServer } from '../../shared/room.ts';
+import { exampleWorld } from '../../shared/example.ts';
 import type { World } from '../../shared/types.ts';
 
 export interface Look { name: string; color: string; face: number }
 export interface Company { id: string; name: string; level: number; hours: number; players: number }
-export interface Link { send: (m: ToServer) => void; close: () => void; solo: boolean }
+export interface Link { send: (m: ToServer) => void; close: () => void; solo: boolean; example?: boolean }
 const SOLO = 'g2g-solo';
 export const store = {
   get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -20,15 +21,16 @@ export async function hasServer() {
 
 export const soloSave = (): World | null => { try { const w = JSON.parse(store.get(SOLO) ?? 'null') as World | null; return w?.v === 1 ? { ...newWorld('Solo'), ...w } : null; } catch { return null; } };
 /** The same company rules, but run inside this browser. */
-export function playSolo(look: Look, fresh: boolean, on: (m: ToClient) => void): Link {
-  const room = new Room((!fresh && soloSave()) || newWorld('Solo company', Math.floor(Math.random() * 2 ** 31)));
-  const save = () => store.set(SOLO, JSON.stringify(room.world));
+export function playSolo(look: Look, start: 'saved' | 'fresh' | 'example', on: (m: ToClient) => void): Link {
+  const example = start === 'example', room = new Room(example ? exampleWorld() : (start === 'saved' && soloSave()) || newWorld('Solo company', Math.floor(Math.random() * 2 ** 31)));
+  // The example never touches the company of the player.
+  const save = () => { if (!example) store.set(SOLO, JSON.stringify(room.world)); };
   const copy = (m: ToClient) => { const text = JSON.stringify(m); queueMicrotask(() => on(JSON.parse(text))); };
   room.join('me', look, copy);
   let last = performance.now();
   const loop = setInterval(() => { const now = performance.now(), dt = Math.min(0.5, (now - last) / 1000); last = now; if (!document.hidden) room.step(dt); }, 100), saver = setInterval(save, 8000);
   addEventListener('pagehide', save);
-  return { solo: true, send: m => room.receive('me', JSON.parse(JSON.stringify(m))), close() { clearInterval(loop); clearInterval(saver); save(); removeEventListener('pagehide', save); } };
+  return { solo: true, example, send: m => room.receive('me', JSON.parse(JSON.stringify(m))), close() { clearInterval(loop); clearInterval(saver); save(); removeEventListener('pagehide', save); } };
 }
 
 type FromServer = ToClient | { t: 'lobby'; companies: Company[] } | { t: 'error'; text: string };
@@ -58,7 +60,7 @@ export class Online implements Link {
       this.on.state('lost'); setTimeout(() => { if (!this.closed) this.open(); }, Math.min(5000, 500 * this.tries));
     };
   }
-  join(what: { id: string } | { create: string }, look: Look) { this.joinAs = { t: 'join', ...what, look }; this.ws.send(JSON.stringify(this.joinAs)); }
+  join(what: { id: string } | { create: string; example?: boolean }, look: Look) { this.joinAs = { t: 'join', ...what, look }; this.ws.send(JSON.stringify(this.joinAs)); }
   send(m: ToServer) { if (this.ws.readyState === WebSocket.OPEN && this.in) this.ws.send(JSON.stringify(m)); }
   close() { this.closed = true; this.ws.close(); }
 }

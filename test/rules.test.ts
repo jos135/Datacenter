@@ -11,6 +11,8 @@ import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 import { guide, type Hint } from '../shared/guide.ts';
+import { exampleFacts, exampleWorld } from '../shared/example.ts';
+import { readWorld } from '../server/saves.ts';
 import { DAY, daylight, hour } from '../shared/style.ts';
 import { autoplay } from '../scripts/autoplay.ts';
 
@@ -155,6 +157,21 @@ test('the guide leads a new company to two running racks and two products', () =
     tick(w, 1, quiet);
   }
   assert.ok(!guide(w, me.id), `stuck at step ${seen.at(-1)}`); assert.deepEqual(seen.slice(0, 9), [1, 2, 3, 4, 5, 6, 7, 8, 9]); assert.ok(w.machines.filter(m => m.slots && m.s?.on).length >= 2 || w.level > 2); assert.ok(w.clock < 900, `took ${w.clock} s`);
+});
+
+test('a combiner joins sources, adds a bonus and feeds from the front', () => {
+  const g = garage(); g.w.level = 12; g.w.money = 1e9; g.w.location = 3;
+  g.go({ c: 'place', kind: 'mixp1', x: 3, z: 1, r: 0 }); const mix = g.w.machines.at(-1)!; g.go({ c: 'place', kind: 'gen1', x: 6, z: -2.5, r: 0 }); const two = g.w.machines.at(-1)!;
+  // Started from the combiner or from the generator: the generator always ends up in an input.
+  g.go({ c: 'cstart', id: mix.id, kind: 'power' }); g.go({ c: 'cplug', id: g.gen.id }); g.go({ c: 'cstart', id: two.id, kind: 'power' }); g.go({ c: 'cplug', id: mix.id }); g.go({ c: 'cstart', id: mix.id, kind: 'power' }); g.go({ c: 'cplug', id: g.rack.id });
+  const ins = DEF.mixp1.ins!, ends = g.w.cables.map(c => (c.a === mix.id ? c.pa : c.pb)); assert.ok(ends[0] < ins && ends[1] < ins && ends[2] >= ins); run(g.w, 1); assert.equal(mix.s!.cap, 10.5);
+  // Upgrading keeps the cables on the right side.
+  g.go({ c: 'upgrade', id: mix.id }); const more = g.w.cables.map(c => (c.a === mix.id ? c.pa : c.pb)), big = DEF[mix.kind].ins!; assert.ok(more[0] < big && more[1] < big && more[2] >= big && more[2] < DEF[mix.kind].ports); run(g.w, 1); assert.equal(mix.s!.cap, 11);
+  const parts = [...g.rack.slots!]; g.go({ c: 'upgrade', id: g.rack.id }); assert.equal(g.rack.kind, 'rack4'); assert.deepEqual(g.rack.slots, parts);
+});
+
+test('the example campus runs at full strength and loads as a save', () => {
+  const w = exampleWorld(), f = exampleFacts(w); assert.equal(f.racks, 80); assert.equal(f.running, 80); assert.ok(f.load < 1); const copy = readWorld(JSON.stringify(w)); run(copy, 60); assert.ok(copy.compute > 5e5 && copy.income > 0);
 });
 
 test('patches bring a copy exactly up to date', () => {
