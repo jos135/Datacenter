@@ -78,13 +78,13 @@ function rackPanel(w: World, m: Machine, foot: string, frame: string) {
   }).join('');
   const bays = m.slots!.map((s, i) => `<button data-do="bay" data-a="${i}" class="${i === slot ? 'on' : ''}" style="display:flex;justify-content:space-between;gap:8px;width:100%;margin-bottom:5px;text-align:left"><span>${PART_TYPE_NAME[BAYS[i]]}</span><small>${s ? PART[s].name : 'Empty'}</small></button>`).join('');
   const modes = MODES.filter(q => q.level <= w.level);
-  return `<div class="card sheet">${head(`Rack ${String(n).padStart(2, '0')}`, w)}<main>
+  return `<div class="card sheet fit">${head(`Rack ${String(n).padStart(2, '0')}`, w)}<main>
   <div class="facts">${fact('Output', `${big(m.s?.out ?? 0)} cu`, `of ${big(spec.out)} possible`)}${fact('Uses', `${(spec.watts / 1000).toFixed(1)} kW`)}${fact('Status', m.fault ? 'Broken' : state || 'Running')}</div>
   ${m.fault ? `<p class="note">${FAULTS[m.fault.type].name}. Close this and hold E to repair it.</p>` : spec.missing ? `<p class="note">This rack still needs ${spec.missing}.</p>` : state ? `<p class="note">${need[state] ?? state}</p>` : ''}
-  <h3>Upgrade</h3>${upgradeRow(w, [m], 'Best parts and frame', m.id)}${frame}
-  ${modes.length > 1 ? `<h3>Job</h3><div class="pick">${modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('')}</div>` : ''}
-  <div class="two"><section><h3>Bays</h3>${bays}${send({ c: 'fill', id: m.id }, 'Fill empty bays for me', 'main', m.slots!.every(Boolean))}</section>
-  <section><h3>${PART_TYPE_NAME[type]}</h3>${list}${cur ? send({ c: 'part', id: m.id, slot, part: null }, `Take out for ${cash(Math.floor(cur.price * 0.6))}`) : ''}</section></div>${foot}</main></div>`;
+  <div class="cols"><section><h3>Bays</h3>${bays}${send({ c: 'fill', id: m.id }, 'Fill empty bays for me', 'main', m.slots!.every(Boolean))}</section>
+  <section><h3>${PART_TYPE_NAME[type]}</h3>${list}${cur ? send({ c: 'part', id: m.id, slot, part: null }, `Take out for ${cash(Math.floor(cur.price * 0.6))}`) : ''}</section>
+  <section><h3>Upgrade</h3>${upgradeRow(w, [m], 'Best parts and frame', m.id)}${frame}
+  ${modes.length > 1 ? `<h3>Job</h3><div class="pick">${modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('')}</div>` : ''}${foot}</section></div></main></div>`;
 }
 
 export const goalList = (w: World) => LEVELS[w.level - 1].goals.map(g => { const v = Math.min(g.target, g.value(w)), done = v >= g.target, f = (n: number) => (g.money ? cash(n) : big(Math.floor(n))); return `<div class="goal ${done ? 'done' : ''}"><span>${done ? 'Done' : g.target > 1 ? `${f(v)} / ${f(g.target)}` : ''}</span>${g.text}${done ? '' : `<small>${g.hint}</small>${g.target > 1 ? bar(v / g.target) : ''}`}</div>`; }).join('');
