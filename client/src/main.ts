@@ -16,7 +16,7 @@ import { play, setHum, setVolume, wake } from './sound';
 import { prefs, RANGES, setPref, type Prefs } from './prefs';
 import { keys, settings } from './ui/settings';
 import { advise, type Advice } from '../../shared/advice.ts';
-import { fit, refit } from './ui/fit';
+import { fit, fitStart, refit } from './ui/fit';
 import { morph } from './ui/morph';
 import { board, choice, dealBar, newLogo, orbit, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { logo } from './ui/logo';
@@ -38,9 +38,11 @@ function draw(force = false) {
   const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'orbit' ? orbit(w) : open.name === 'wardrobe' ? wardrobe(w) : open.name === 'product' ? storePage(w, open.id) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
   if (!html) { ui.close(); return; }
   if (html === shown) return;
-  morph(p, shown = html); fit(p, open.id);
+  morph(p, shown = html); fit(p, place());
 }
-addEventListener('resize', () => { if (open && game.world) fit($('panel'), open.id); });
+/** The page that is open. Each one gets its own scale. */
+const place = () => `${open!.name} ${open!.id} ${open!.name === 'board' ? choice.tab : open!.name === 'shop' ? choice.shop : open!.name === 'menu' ? choice.menu : ''}`;
+addEventListener('resize', () => { if (open && game.world) fit($('panel'), place()); if (!$('start').hidden) fitStart($('start')); });
 const orbitMode = (on: boolean) => { view.showOrbit(on); document.body.classList.toggle('orbit', on); };
 const ui: Ui = {
   open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; refit(); open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
@@ -152,7 +154,7 @@ function start() {
   const friends = server ? lobby || `<p>Everyone who has the invite code can join, up to four players in one company.</p><label for="code">Invite code</label><input id="code" value="${esc(code)}" autocomplete="off" spellcheck="false"><div class="go">${b('enter', 'Connect', 'main')}</div>` : '<p>Playing together needs a game server on one of your computers.</p><ol><li>One of you starts <b>start.bat</b> on a Windows PC.</li><li>Everyone opens the address of that PC in the browser.</li><li>Enter the invite code that the server shows.</li></ol><p><small>This page did not come from a game server, so here you can only play alone.</small></p>';
   const main = `<h1>Garage to Gigawatt</h1><p class="sub">Build a data center together, from one rack to a swarm of satellites.</p><nav class="menu">${solo ? item('solo', 'Continue', `Level ${solo.level}: ${LEVELS[solo.level - 1].name}, ${cash(solo.money)}`, 'main') : ''}${server ? item('page', 'Play with friends', 'Join or start a company on this server', solo ? '' : 'main', 'friends') : ''}${item(solo ? 'page' : 'fresh', 'New company', 'Start alone in an empty garage', solo || server ? '' : 'main', 'fresh')}${server ? '' : item('page', 'Play with friends', 'How to play together', '', 'friends')}${item('example', 'Example campus', 'Walk around in a finished data center')}</nav><div class="pick low">${b('page', `Your robot${look.name ? `: ${esc(look.name)}` : ''}`, '', 'robot')}${b('page', 'Settings', '', 'settings')}${b('page', 'Controls', '', 'controls')}</div>`;
   const body = page === 'friends' ? top('Play with friends') + friends : page === 'robot' ? top('Your robot') + robot : page === 'settings' ? top('Settings') + settings(view.high) : page === 'controls' ? top('Controls') + keys() : page === 'fresh' ? `${top('New company')}<p>You already have a solo company at level ${solo?.level}. Starting a new one removes it for good.</p><div class="go">${b('fresh', 'Remove it and start over', 'warn')}${b('page', 'Keep my company', 'main', 'main')}</div>` : main;
-  s.className = page; morph(s, `<div class="card">${body}${note ? `<p class="err" style="margin-top:12px" role="alert">${esc(note)}</p>` : ''}</div>`);
+  s.className = page; morph(s, `<div class="card">${body}${note ? `<p class="err" style="margin-top:12px" role="alert">${esc(note)}</p>` : ''}</div>`); fitStart(s);
 }
 const go = (p: string) => { page = p; note = ''; start(); $('start').scrollTo(0, 0); $('start').querySelector<HTMLElement>(p === 'robot' ? '#who' : p === 'friends' ? '#code, #cname' : '.main, button')?.focus({ preventScroll: true }); };
 /** A new player first gets a name and a robot, then goes on. */
