@@ -3,6 +3,8 @@
 import { aiDemand, CORE, DEF, GENRE, GENRES, MODES, PART, PARTS, PLACES, productSlots, projectSlots, SCOPES, type PartType } from '../shared/catalog.ts';
 import { goalsDone, LEVELS } from '../shared/campaign.ts';
 import { apply, freePort, placeProblem, Refused } from '../shared/commands.ts';
+import { ROCKETS, SWARM } from '../shared/orbit.ts';
+import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, rackSpec, tick } from '../shared/sim.ts';
 import type { CableKind, Command, Kind, Machine, Mode, Player, World } from '../shared/types.ts';
 
@@ -117,6 +119,9 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
   for (const [k, id] of [['power', 'gen1'], ['coolant', 'cool1'], ['network', 'net1']] as const) { const m = put(id)!; void m; connect(w.machines[0], k); }
   while (!win && w.clock < maxHours * 3600) {
     for (const m of w.machines.filter(q => q.fault)) { wait(6); me.x = m.x; me.z = m.z; while (m.fault) if (!act({ c: 'repair', id: m.id }, 1.4)) break; }
+    for (const d of w.deals) if (!d.on && d.type !== 'rent') act({ c: 'accept', id: d.id }, 2);
+    for (const s of [...w.crisis?.spots ?? []]) { wait(5); me.x = s.x; me.z = s.z; while (w.crisis?.spots.some(q => q.id === s.id)) if (!act({ c: 'fix', id: s.id }, 1)) break; }
+    { const p = PERKS.filter(q => q.place === perkChoice(w)); if (p.length) act({ c: 'perk', id: p[seed % 3].id }, 5); const t = TOPICS.find(q => q.level <= w.level && q.cost <= w.research.points && !w.research.done.includes(q.id) && (!q.needs || w.research.done.includes(q.needs))); if (t) act({ c: 'study', id: t.id }, 3); }
     products();
     if (w.level >= 4 && w.location < 3 && PLACES[w.location + 1].level <= w.level) act({ c: 'expand' }, 5);
     const team = w.machines.filter(m => m.worker), want = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6][w.level] ?? 6;
@@ -125,8 +130,14 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     if (w.level === 11 && w.machines.filter(m => m.kind === 'dock').length < 2) put('dock');
     if (w.level >= 9 && !w.ai.open) act({ c: 'openAi' }, 2);
     if (w.level === 12) { if (!w.machines.some(m => m.kind === 'core')) put('core'); else if (CORE[w.core.stage] && !w.projects.some(p => p.type === 'core')) act({ c: 'core' }, 3); }
+    if (w.level >= 13) {
+      if (!w.machines.some(m => m.kind === 'pad')) put('pad');
+      else if (w.swarm.ready) { if (!w.swarm.count) act({ c: 'liftoff' }, 2); }
+      else if (w.swarm.sats >= SWARM) { if (!w.projects.some(p => p.type === 'mind')) act({ c: 'awaken' }, 3); }
+      else if (!w.projects.some(p => p.type === 'sat')) act({ c: 'rocket', size: ROCKETS.findLastIndex(r => r.level <= w.level) + 1 }, 3);
+    }
     if (w.level >= 8) jobs();
-    if (w.level < 12 || !w.machines.some(m => m.kind === 'core') || w.projects.some(p => p.type === 'core')) grow();
+    if (w.level < 12 || w.projects.some(p => ['core', 'sat', 'mind'].includes(p.type))) grow();
     wait(3);
   }
   return { w: w as World, times, win, refused, done: goalsDone(w) };

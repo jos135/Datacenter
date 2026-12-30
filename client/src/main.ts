@@ -2,16 +2,23 @@ import * as THREE from 'three';
 import { DEF, GENRES, PLACES } from '../../shared/catalog.ts';
 import { LEVELS } from '../../shared/campaign.ts';
 import { apply } from '../../shared/commands.ts';
+import { CRISES, spiritBoost } from '../../shared/crew.ts';
+import { dealText } from '../../shared/market.ts';
+import { knows, perkChoice, TOPICS } from '../../shared/research.ts';
 import { applyPatch } from '../../shared/diff.ts';
 import { newWorld, tick } from '../../shared/sim.ts';
 import type { ToClient } from '../../shared/room.ts';
-import type { CableKind, Command, GameEvent, Kind, Player } from '../../shared/types.ts';
+import type { CableKind, Command, GameEvent, Kind, Player, World } from '../../shared/types.ts';
 import { Controls, type Ui } from './controls';
 import { big, cash, clock, cmd, esc, game, me } from './game';
 import { hasServer, Online, playSolo, soloSave, store, type Company, type Handlers, type Look } from './net';
 import { muted, play, setHum, setMuted, wake } from './sound';
 import { morph } from './ui/morph';
-import { board, choice, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
+import { board, choice, dealBar, newLogo, orbit, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
+import { logo } from './ui/logo';
+import { music, musicOn, setMusic } from './music';
+import { guide, GUIDE_STEPS, type Hint } from '../../shared/guide.ts';
+import { daylight, hour } from '../../shared/style.ts';
 import { View } from './view';
 import { FACES } from './world/bot';
 
@@ -23,14 +30,15 @@ let open: { name: string; id: number } | null = null, shown = '', pressing = fal
 function draw(force = false) {
   const w = game.world, p = $('panel'); p.hidden = !open || !w; if (!open || !w) return;
   if (!force && pressing) return;
-  const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
+  const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'orbit' ? orbit(w) : open.name === 'wardrobe' ? wardrobe(w) : open.name === 'product' ? storePage(w, open.id) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
   if (!html) { ui.close(); return; }
   if (html === shown) return;
   morph(p, shown = html);
 }
+const orbitMode = (on: boolean) => { view.showOrbit(on); document.body.classList.toggle('orbit', on); };
 const ui: Ui = {
-  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; open = { name, id }; controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
-  close() { if (!open) return; open = null; shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
+  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
+  close() { if (!open) return; open = null; orbitMode(false); shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
   isOpen: () => !!open || !$('chatform').hidden || !$('start').hidden,
   chat() { controls.keys.clear(); controls.unlock(); $('chatform').hidden = false; $('chattext').focus(); },
   toast(text, type = 'toast') { const el = document.createElement('div'); el.className = `card toast ${type}`; el.textContent = text; $('toasts').append(el); while ($('toasts').children.length > 4) $('toasts').firstChild!.remove(); setTimeout(() => el.remove(), Math.max(3500, text.length * 75)); },
@@ -42,12 +50,12 @@ const todo: Record<string, (a: string) => void> = {
   cmd: a => cmd(JSON.parse(a)), shop: a => { choice.shop = a; }, place: a => controls.start(a), bay: a => { choice.bay = Number(a); },
   move: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.start(m.kind, m.id); }, sell: a => { choice.sell = Number(a); },
   tab: a => { choice.tab = a; if (open?.name !== 'board') ui.open('board'); else $('panel').querySelector('main')?.scrollTo(0, 0); },
-  kind: a => { const g = GENRES.find(q => q.kind === a)!; Object.assign(choice.plan, { kind: a as Kind, genre: g.id }); if (!choice.typed) rename(); }, plan: a => { const q = JSON.parse(a); Object.assign(choice.plan, q); if (q.genre && !choice.typed) rename(); }, rename: () => rename(),
+  kind: a => { const g = GENRES.find(q => q.kind === a)!; Object.assign(choice.plan, { kind: a as Kind, genre: g.id }); if (!choice.typed) rename(); }, plan: a => { const q = JSON.parse(a); Object.assign(choice.plan, q); if (q.genre && !choice.typed) rename(); }, rename: () => rename(), newLogo: () => newLogo(),
   mix: a => { const { i, d } = JSON.parse(a); choice.plan.mix[i] += d; },
   develop: () => { cmd({ c: 'develop', plan: choice.plan }); choice.plan = { ...choice.plan, mix: [...choice.plan.mix], name: '' }; choice.typed = false; (document.activeElement as HTMLElement | null)?.blur(); },
   cancel: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'cancel', id }); choice.cancel = 0; } else choice.cancel = id; },
   retire: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'retire', id }); choice.cancel = 0; } else choice.cancel = id; },
-  quality: () => view.quality(!view.high), mute: () => setMuted(!muted), leave: () => leave(),
+  quality: () => view.quality(!view.high), mute: () => setMuted(!muted), music: () => setMusic(!musicOn), guide: () => { choice.guide = !choice.guide; store.set('g2g-guide', choice.guide ? '1' : '0'); hud(); }, leave: () => leave(),
 };
 document.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-do]'); if (!b || (b as HTMLButtonElement).disabled) return;
@@ -70,7 +78,7 @@ function party(kind: string, title: string, text: string, big = false) {
   p.hidden = true; void p.offsetWidth; p.hidden = false; clearTimeout(partyEnd); partyEnd = window.setTimeout(() => { p.hidden = true; }, 6500); confetti();
 }
 const bits: { m: THREE.Mesh; v: THREE.Vector3; spin: number; life: number }[] = [], bitGeo = new THREE.PlaneGeometry(0.05, 0.08), bitMats = ['#ff5fae', '#49d9e8', '#ffb13d', '#5fe08f', '#a87bff'].map(color => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
-function confetti() { const d = new THREE.Vector3(); view.camera.getWorldDirection(d); for (let i = 0; i < 120; i++) { const m = new THREE.Mesh(bitGeo, bitMats[i % 5]); m.position.copy(view.camera.position).addScaledVector(d, 2.2).add(new THREE.Vector3((Math.random() - 0.5) * 3.4, 0.6 + Math.random(), (Math.random() - 0.5) * 3.4)); view.scene.add(m); bits.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 1.6, (Math.random() - 0.5) * 1.6), spin: Math.random() * 9, life: 3 + Math.random() * 2 }); } }
+function confetti(n = 120) { const d = new THREE.Vector3(); view.camera.getWorldDirection(d); for (let i = 0; i < n; i++) { const m = new THREE.Mesh(bitGeo, bitMats[i % 5]); m.position.copy(view.camera.position).addScaledVector(d, 2.2).add(new THREE.Vector3((Math.random() - 0.5) * 3.4, 0.6 + Math.random(), (Math.random() - 0.5) * 3.4)); view.scene.add(m); bits.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 1.6, (Math.random() - 0.5) * 1.6), spin: Math.random() * 9, life: 3 + Math.random() * 2 }); } }
 
 function event(e: GameEvent) {
   play(e.sound);
@@ -82,16 +90,18 @@ function event(e: GameEvent) {
     else party('New location', PLACES.find(x => e.text.includes(x.name.toLowerCase()))?.name ?? '', 'Everything came along and stands where you left it. Enjoy the space.', true);
     return;
   }
-  if (e.text) ui.toast(e.text, e.type);
+  if (e.type === 'five') { confetti(40); for (const p of game.players) if (e.text.includes(p.name)) view.emote(p.id, 'cheer'); }
+  if (e.text) ui.toast(e.text, e.type === 'crisis' ? 'bad' : e.type === 'five' ? 'good' : e.type);
 }
 const marks: { el: HTMLElement; at: THREE.Vector3; until: number }[] = [];
 function message(m: ToClient) {
   if (m.t === 'welcome') {
     const again = !!game.world; game.world = m.world; game.you = m.you; game.players = m.players; game.rev++;
-    if (!again) { const p = me()!; controls.pos.set(p.x, controls.pos.y, p.z); controls.yaw = 0.05; $('start').hidden = true; $('game').hidden = false; view.canvas.focus(); controls.lock(); if (m.world.clock < 2) party('Chapter 1: The garage', LEVELS[0].name, LEVELS[0].story); }
+    if (!again) { const p = me()!; controls.pos.set(p.x, controls.pos.y, p.z); controls.yaw = 0.05; $('start').hidden = true; $('game').hidden = false; view.canvas.focus(); controls.lock(); if (game.link?.example) party('Example', 'A full campus', 'Look around, open machines with E and follow the cables. Nothing here changes your own company.'); else if (m.world.clock < 2) party('Chapter 1: The garage', LEVELS[0].name, LEVELS[0].story); }
   } else if (m.t === 'patch') { if (game.world) { applyPatch(game.world, m.p); game.rev++; if (open) draw(); } }
   else if (m.t === 'players') game.players = m.list;
   else if (m.t === 'event') event(m.e);
+  else if (m.t === 'emote') { view.emote(m.id, m.kind); play('hello'); }
   else if (m.t === 'refused') { ui.toast(m.text, 'bad'); play('no'); }
   else if (m.t === 'chat') { say(m.from, m.color, m.text); play('mark'); }
   else if (m.t === 'mark') { const el = document.createElement('div'); el.className = 'tag mark'; el.style.borderColor = m.color; el.textContent = `${m.from}: ${m.text}`; $('tags').append(el); marks.push({ el, at: new THREE.Vector3(m.x, m.y, m.z), until: performance.now() + 6000 }); play('mark'); }
@@ -117,17 +127,18 @@ let link: Online | null = null, companies: Company[] | null = null, server = fal
 function start() {
   const s = $('start'), solo = soloSave(), b = (d: string, label: string, cls = '', a = '') => `<button data-s="${d}" data-a="${esc(a)}" class="${cls}">${label}</button>`;
   const you = `<label for="who">Your name</label><input id="who" maxlength="16" value="${esc(look.name)}" autocomplete="nickname"><label>Your robot</label><div class="colors">${COLORS.map((c, i) => `<button data-s="color" data-a="${c}" class="${c === look.color ? 'on' : ''}" style="background:${c}" aria-label="Color ${i + 1}"></button>`).join('')}</div><div class="pick" style="margin-top:10px">${FACES.map((f, i) => b('face', f, i === look.face ? 'on' : '', String(i))).join('')}</div>`;
-  const list = companies && `<h3>Choose a company</h3>${companies.map(c => `<div class="row"><div><strong>${esc(c.name)}</strong><br><small>Level ${c.level}, ${c.hours} hours${c.players ? `, ${c.players} playing now` : ''}</small></div>${b('join', c.players >= 4 ? 'Full' : 'Play', 'main', c.id)}</div>`).join('') || '<p>There are none yet.</p>'}<label for="cname">Or start a new one</label><div style="display:flex;gap:8px"><input id="cname" maxlength="30" placeholder="Company name" value="${esc(naming)}">${b('create', 'Start')}</div>`;
+  const list = companies && `<h3>Choose a company</h3>${companies.map(c => `<div class="row"><div><strong>${esc(c.name)}</strong><br><small>Level ${c.level}, ${c.hours} hours${c.players ? `, ${c.players} playing now` : ''}</small></div>${b('join', c.players >= 4 ? 'Full' : 'Play', 'main', c.id)}</div>`).join('') || '<p>There are none yet.</p>'}<label for="cname">Or start a new one</label><div style="display:flex;gap:8px"><input id="cname" maxlength="30" placeholder="Company name" value="${esc(naming)}">${b('create', 'Start')}</div><div style="margin-top:8px">${b('full', 'Start with a full campus')}</div>`;
   const online = server ? (list || `<label for="code">Invite code</label><input id="code" value="${esc(code)}" autocomplete="off" spellcheck="false"><div class="go">${b('enter', 'Play with friends', 'main')}</div>`) : '';
-  morph(s, `<div class="card"><h1>Garage to Gigawatt</h1><p style="margin-top:8px">Build a data center together, from one rack to a gigawatt.</p>${you}${online}<div class="go">${solo ? b('solo', `Continue solo, level ${solo.level}`, server ? '' : 'main') : ''}${b('fresh', fresh ? 'Really start over? The old solo company is lost' : solo ? 'New solo company' : 'Play solo in this browser', fresh ? 'warn' : solo || server ? '' : 'main')}</div>${note ? `<p class="err" style="margin-top:12px" role="alert">${esc(note)}</p>` : ''}</div>`);
+  morph(s, `<div class="card"><h1>Garage to Gigawatt</h1><p style="margin-top:8px">Build a data center together, from one rack to a gigawatt.</p>${you}${online}<div class="go">${solo ? b('solo', `Continue solo, level ${solo.level}`, server ? '' : 'main') : ''}${b('fresh', fresh ? 'Really start over? The old solo company is lost' : solo ? 'New solo company' : 'Play solo in this browser', fresh ? 'warn' : solo || server ? '' : 'main')}${b('example', 'Visit the example campus')}</div>${note ? `<p class="err" style="margin-top:12px" role="alert">${esc(note)}</p>` : ''}</div>`);
 }
+const create = (example: boolean) => { if (!naming.trim()) { note = 'Give the company a name.'; return; } keepLook(); game.link = link; link!.join({ create: naming, example }, look); };
 const keepLook = () => { look.name = look.name.trim() || 'Player'; store.set('g2g-look', JSON.stringify(look)); };
 const handlers: Handlers = { lobby: c => { companies = c; note = ''; store.set('g2g-code', code); start(); }, error: t => { if (game.world) ui.toast(t, 'bad'); else { note = t; if (!companies) { link?.close(); link = null; } start(); } }, message, state: s => { $('lost').hidden = s === 'back'; if (s === 'gone') $('lost').textContent = 'The game server is gone. Reload the page to try again.'; } };
 const starts: Record<string, (a: string) => void> = {
   color: a => { look.color = a; }, face: a => { look.face = Number(a); },
   enter: () => { note = 'Connecting...'; link?.close(); link = new Online(code, handlers); },
-  join: a => { keepLook(); game.link = link; link!.join({ id: a }, look); }, create: () => { if (!naming.trim()) { note = 'Give the company a name.'; return; } keepLook(); game.link = link; link!.join({ create: naming }, look); },
-  solo: () => { keepLook(); link?.close(); game.link = playSolo(look, false, message); }, fresh: () => { if (soloSave() && !fresh) { fresh = true; return; } keepLook(); link?.close(); game.link = playSolo(look, true, message); },
+  join: a => { keepLook(); game.link = link; link!.join({ id: a }, look); }, create: () => create(false), full: () => create(true),
+  solo: () => { keepLook(); link?.close(); game.link = playSolo(look, 'saved', message); }, example: () => { keepLook(); link?.close(); game.link = playSolo(look, 'example', message); }, fresh: () => { if (soloSave() && !fresh) { fresh = true; return; } keepLook(); link?.close(); game.link = playSolo(look, 'fresh', message); },
 };
 $('start').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-s]'); if (!b) return; wake(); note = ''; starts[b.dataset.s!](b.dataset.a ?? ''); if (!$('start').hidden) start(); });
 $('start').addEventListener('input', e => { const i = e.target as HTMLInputElement; if (i.id === 'who') look.name = i.value; if (i.id === 'code') code = i.value; if (i.id === 'cname') naming = i.value; });
@@ -142,29 +153,49 @@ function tags() {
   const put = (id: string, text: string, cls: string, color: string, x: number, y: number, z: number) => { keep.add(id); let el = tagEls.get(id); if (!el) { el = document.createElement('div'); $('tags').append(el); tagEls.set(id, el); } if (el.textContent !== text) el.textContent = text; el.className = `tag ${cls}`; el.style.borderLeft = color ? `4px solid ${color}` : ''; pin(el, x, y, z); };
   for (const p of game.players) if (p.id !== game.you) { const q = view.where(p); put(p.id, p.name, '', p.color, q.x, 1.62, q.z); }
   for (const m of w.machines) if (m.fault) put(`f${m.id}`, `${DEF[m.kind].name} is broken`, 'alarm', '', m.x, DEF[m.kind].h + 0.45, m.z);
+  for (const s of w.crisis?.spots ?? []) put(`s${s.id}`, CRISES[w.crisis!.type].spot, 'alarm', '', s.x, w.crisis!.type === 'flood' ? 0.7 : 1.65, s.z);
+  for (const c of w.crates) put(`c${c.id}`, `${DEF[c.kind].name}${c.holders.length === 1 ? ', needs a hand' : ''}`, 'mark', '', c.x, 1.35, c.z);
   for (const [id, el] of tagEls) if (!keep.has(id)) { el.remove(); tagEls.delete(id); }
   const now = performance.now(); for (const q of [...marks]) if (now > q.until) { q.el.remove(); marks.splice(marks.indexOf(q), 1); } else pin(q.el, q.at.x, q.at.y + 0.1, q.at.z);
 }
 const html = (id: string, text: string) => { const el = $(id); if (el.dataset.h !== text) { el.dataset.h = text; morph(el, text); } };
+// The guided start: one step at a time, an arrow above the machine to walk to and a bright edge around the right button.
+let hint: Hint | null = null; const edge = document.createElement('style'); document.head.append(edge);
+function showGuide(w: World) {
+  hint = choice.guide && !w.crisis && !controls.placing ? guide(w, game.you) : null; $('guide').hidden = !hint || !!open;
+  const pick = hint?.item ? `[data-do=place][data-a="${hint.item}"],[data-do=shop][data-a="${DEF[hint.item].group}"]:not(.on)` : hint?.tab ? `[data-do=tab][data-a=${hint.tab}]:not(.on)` : ''; const css = pick && `:is(${pick}){outline:3px solid var(--cyan);outline-offset:2px}`;
+  if (edge.textContent !== css) edge.textContent = css;
+  if (hint) html('guide', `<small>Step ${hint.step} of ${GUIDE_STEPS}</small><strong>${hint.title}</strong><p>${hint.text}</p>`);
+}
+function guideMark(t: number) { const m = hint?.at && !open ? game.world!.machines.find(q => q.id === hint!.at) : undefined, el = $('guidemark'); el.hidden = !m; if (m) pin(el, m.x, DEF[m.kind].h + 0.3 + Math.abs(Math.sin(t * 3)) * 0.15, m.z); }
 function hud() {
+  showGuide(game.world!);
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
-  html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}`);
-  html('stats', `<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
-  const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => b.age - a.age).slice(0, 4);
-  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''}"><span>${u.text}</span><b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
+  html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}${w.deals.filter(d => d.on).map(d => `<div class="goal deal"><span>${clock(d.left)}</span>${esc(d.client)}<small>${dealText(d)}</small>${dealBar(d)}</div>`).join('')}${w.deals.some(d => !d.on) ? '<div class="goal deal"><small>A big customer is waiting on the Market tab.</small></div>' : ''}${w.level > 1 && perkChoice(w) >= 0 ? '<div class="goal deal"><small>Choose a perk for your company on the Research tab.</small></div>' : w.level > 1 && TOPICS.some(q => q.level <= w.level && q.cost <= w.research.points && !knows(w, q.id) && (!q.needs || knows(w, q.needs))) ? '<div class="goal deal"><small>You have enough ideas for new research.</small></div>' : ''}`);
+  html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span><span class="card">${String(Math.floor(hour(w) * 24)).padStart(2, '0')}:${String(Math.floor(hour(w) * 144 % 6) * 10).padStart(2, '0')}</span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
+  const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => Number(!!(b.viral || b.copy)) - Number(!!(a.viral || a.copy)) || b.age - a.age).slice(0, 4);
+  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${['core', 'sat', 'mind'].includes(p.type) ? '' : logo(p.genre, p.logo, 20)}${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''} ${p.viral ? 'viral' : p.copy ? 'copied' : ''}"><span>${p.viral ? `Viral ${clock(p.viral)}` : p.copy ? 'Copied, update!' : u.text}</span>${logo(p.genre, p.logo, 20)}<b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
+  const cr = w.crisis; $('crisis').hidden = !cr;
+  if (cr) html('crisis', `<span>${clock(cr.left)}</span><strong>${CRISES[cr.type].name}</strong><p>${CRISES[cr.type].about}</p><div class="bar"><i style="width:${(1 - cr.spots.length / cr.total) * 100}%;background:var(--green)"></i></div><small>${cr.total - cr.spots.length} of ${cr.total} fixed. Hold E at each one${game.players.length > 1 ? ', and split up for a team bonus' : ''}.</small>`);
   setHum(w.machines.filter(m => m.s?.on).length);
 }
 function prompt() {
   const p = controls.prompts(), el = $('prompt'); el.hidden = !p; $('cross').hidden = ui.isOpen(); if (!p) return;
-  html('prompt', `<strong>${esc(p.title)}</strong>${p.info ? `<p>${esc(p.info)}</p>` : ''}<div>${p.keys.map(([k, t]) => `<span><kbd>${esc(k)}</kbd> ${esc(t)}</span>`).join('')}</div>${game.world && controls.aim.machine?.fault ? '<div id="hold" class="bar"><i></i></div>' : ''}`);
+  html('prompt', `<strong>${esc(p.title)}</strong>${p.info ? `<p>${esc(p.info)}</p>` : ''}<div>${p.keys.map(([k, t]) => `<span><kbd>${esc(k)}</kbd> ${esc(t)}</span>`).join('')}</div>${game.world && (controls.aim.machine?.fault || controls.aim.spot) ? '<div id="hold" class="bar"><i></i></div>' : ''}`);
   const bar = document.querySelector<HTMLElement>('#hold i'); if (bar) bar.style.width = `${controls.repair * 100}%`;
 }
 
+// Everybody hears the countdown, and the Earth can be turned by dragging.
+let ticked = 0; function countdown(n: number) { const s = Math.ceil(n); if (s !== ticked) { ticked = s; if (s > 0) { play('beep'); if (!open && (s === 10 || s < 4)) ui.toast(`Liftoff in ${s}`); } } }
+let turning = false; const canvas = view.canvas;
+canvas.addEventListener('pointerdown', () => { turning = view.orbiting; }); addEventListener('pointerup', () => { turning = false; });
+canvas.addEventListener('pointermove', e => { if (turning && view.orbiting) { view.orbit!.turn(e.movementX, e.movementY); view.touched = timer.getElapsed(); } });
+canvas.addEventListener('wheel', e => { if (view.orbiting) view.orbit!.zoom(Math.sign(e.deltaY)); }, { passive: true });
 const timer = new THREE.Timer(); let frames = 0, since = 0, slow = 0;
 view.renderer.setAnimationLoop(() => {
   timer.update(); const real = timer.getDelta(), dt = Math.min(real, 0.05), t = timer.getElapsed();
   if (game.world) {
-    controls.update(dt); tags(); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); }
+    controls.update(dt); if (!view.orbiting) tags(); countdown(game.world.swarm.count); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis); }
     for (const b of [...bits]) { b.life -= dt; b.v.y -= dt * 2.6; b.v.multiplyScalar(1 - dt * 0.9); b.m.position.addScaledVector(b.v, dt); b.m.rotation.set(t * b.spin, t * b.spin * 0.7, 0); if (b.life < 0 || b.m.position.y < 0) { view.scene.remove(b.m); bits.splice(bits.indexOf(b), 1); } }
   } else { view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
   view.render(t, dt);

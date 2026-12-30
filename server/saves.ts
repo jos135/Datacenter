@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from 'node:path';
 import { DEF, PART } from '../shared/catalog.ts';
 import { LEVELS } from '../shared/campaign.ts';
-import { newWorld } from '../shared/sim.ts';
+import { carryOn, newWorld } from '../shared/sim.ts';
 import type { World } from '../shared/types.ts';
 
 const KEEP = 10;
@@ -16,7 +16,7 @@ export function readWorld(text: string): World {
   if (!LEVELS[w.level - 1] || !Number.isFinite(w.money)) throw new Error('The save file is damaged.');
   if (w.machines.some(m => !DEF[m.kind] || m.slots?.some(s => s && !PART[s]))) throw new Error('The save file uses unknown machines or parts.');
   w.cables = w.cables.filter(c => ids.has(c.a) && (c.b === null || ids.has(c.b)));
-  return w;
+  return carryOn(w);
 }
 
 /** One JSON file per company, with older copies in a backups folder. */

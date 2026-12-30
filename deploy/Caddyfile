@@ -5,6 +5,8 @@ game.riskybois.nl {
 
 	# WebSockets need no extra settings in Caddy.
 	reverse_proxy 192.168.1.50:3000 {
+		# The game limits every visitor separately, so it must know who is who.
+		header_up X-Forwarded-For {client_ip}
 		# Keep players connected for a while when Caddy reloads its config.
 		stream_close_delay 5m
 	}

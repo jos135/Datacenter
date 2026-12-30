@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { PLACES } from '../../../shared/catalog.ts';
 import { pendant, shelf, workbench } from './machines';
-import { brickWall, canvasTexture, floorMat, glow, M, std, tileMat } from './materials';
+import { brickWall, floorMat, glow, M, std, tileMat } from './materials';
+import { poster } from './decor';
+import { outside } from './sky';
 import { bake, box, cyl, fromChunks, mesh, screen, type Screen, type V3 } from './shapes';
 
-export interface Room { root: THREE.Group; board: Screen; boardBox: THREE.Box3 }
+export interface Room { root: THREE.Group; board: Screen; boardBox: THREE.Box3; /** Follows the light outside, from 0 at night to 1 by day. */ day: (light: number) => void }
 
 function garage(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: number) {
   const floor = mesh(new THREE.PlaneGeometry(w, d), floorMat(w, d), [0, 0, 0], false); floor.rotation.x = -Math.PI / 2; g.add(floor);
@@ -16,7 +18,7 @@ function garage(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: num
   door.add(box(3.3, 2.7, 0.06, M.dark, [0, 1.35, -0.02], 0.02));
   for (let i = 0; i < 5; i++) {
     door.add(box(3.1, 0.49, 0.07, std('#d6d3c8', 0.55), [0, 0.28 + i * 0.51, 0.03], 0.02));
-    if (i === 3) for (const x of [-1.1, -0.37, 0.37, 1.1]) door.add(box(0.6, 0.32, 0.02, M.dark, [x, 0.28 + i * 0.51, 0.065], 0.01), mesh(new THREE.PlaneGeometry(0.54, 0.26), dusk(), [x, 0.28 + i * 0.51, 0.077], false));
+    if (i === 3) for (const x of [-1.1, -0.37, 0.37, 1.1]) door.add(box(0.6, 0.32, 0.02, M.dark, [x, 0.28 + i * 0.51, 0.065], 0.01), mesh(new THREE.PlaneGeometry(0.54, 0.26), outside, [x, 0.28 + i * 0.51, 0.077], false));
   }
   const bench = workbench(); bench.position.set(-1.9, 0, 3.05); bench.rotation.y = Math.PI;
   const sh = shelf(); sh.position.set(0.6, 0, 3.18); sh.rotation.y = Math.PI;
@@ -32,8 +34,6 @@ function garage(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: num
   });
   const l = new THREE.PointLight('#ff9a62', 2, 4, 2); l.position.set(-w / 2 + 0.9, 1.8, 0.7); g.add(l);
 }
-let duskMat: THREE.Material | null = null;
-const dusk = () => duskMat ??= new THREE.MeshStandardMaterial({ color: '#000', emissive: '#fff', emissiveIntensity: 1.6, roughness: 0.1, emissiveMap: canvasTexture(256, 64, g => { const l = g.createLinearGradient(0, 0, 0, 64); l.addColorStop(0, '#4b6fb0'); l.addColorStop(1, '#ffb27a'); g.fillStyle = l; g.fillRect(0, 0, 256, 64); }) });
 
 function walls(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: number, mat: (len: number) => THREE.Material, foot: THREE.Material = M.dark, footH = 0.16) {
   for (const [len, x, z, ry] of [[w, 0, -d / 2, 0], [w, 0, d / 2, Math.PI], [d, -w / 2, 0, Math.PI / 2], [d, w / 2, 0, -Math.PI / 2]]) {
@@ -60,7 +60,7 @@ function hall(g: THREE.Group, fixed: THREE.Group, index: number, w: number, d: n
   }
   for (let z = -d / 2 + 2.5; z < d / 2 - 1; z += 4.5) for (let x = -w / 2 + 4; x < w / 2 - 2; x += 4) { quiet(box(2, 0.05, 0.16, lamp, [x, h - 0.5, z])); quiet(box(2.1, 0.08, 0.26, M.dark, [x, h - 0.45, z])); }
   // Windows with evening light on the left, a loading door on the right
-  for (let z = -d / 2 + 2.2; z < d / 2 - 1.5; z += 3) { quiet(box(0.08, 1.3, 2.2, M.dark, [-w / 2 + 0.03, h - 1.6, z])); const q = mesh(new THREE.PlaneGeometry(2, 1.1), dusk(), [-w / 2 + 0.08, h - 1.6, z], false); q.rotation.y = Math.PI / 2; fixed.add(q); }
+  for (let z = -d / 2 + 2.2; z < d / 2 - 1.5; z += 3) { quiet(box(0.08, 1.3, 2.2, M.dark, [-w / 2 + 0.03, h - 1.6, z])); const q = mesh(new THREE.PlaneGeometry(2, 1.1), outside, [-w / 2 + 0.08, h - 1.6, z], false); q.rotation.y = Math.PI / 2; fixed.add(q); }
   for (let i = 0; i < 6; i++) quiet(box(0.06, 0.48, 3.6, std('#aeb8bd', 0.5, 0.4), [w / 2 - 0.05, 0.28 + i * 0.5, 0], 0.02));
   for (const z of [-2, 2]) quiet(box(0.12, 3.2, 0.2, M.yellow, [w / 2 - 0.06, 1.6, z]));
   if (index >= 2) for (const z of [-d / 2 + 1.2, d / 2 - 1.2]) { const pipe = cyl(0.14, w - 0.6, M.teal, [0, h - 0.95, z]); pipe.rotation.z = Math.PI / 2; quiet(pipe); }
@@ -71,12 +71,19 @@ function hall(g: THREE.Group, fixed: THREE.Group, index: number, w: number, d: n
   g.add(sun, sun.target);
 }
 
-export function buildPlace(index: number): Room {
+export function buildPlace(index: number, company = ''): Room {
   const { w, d, h } = PLACES[index], root = new THREE.Group(), fixed = new THREE.Group();
   if (index === 0) garage(root, fixed, w, d, h); else hall(root, fixed, index, w, d, h);
   const scale = [1, 1.5, 2, 2.8][index], bw = 2.25 * scale, bh = 1.27 * scale, x = index ? 0 : -3.1, y = index ? h / 2 + 0.55 : 1.75;
   fixed.add(box(bw + 0.1, bh + 0.1, 0.07, M.dark, [x, y, -d / 2 + 0.06], 0.03));
+  // Posters and the name of the company hang above the machines, so that they never stand in the way.
+  if (index === 0) ([[2.6, 2.05, d / 2 - 0.02, Math.PI, 0], [3.4, 2.05, d / 2 - 0.02, Math.PI, 1], [w / 2 - 0.02, 2.2, 1.4, -Math.PI / 2, 2], [-w / 2 + 0.02, 2.2, -2.2, Math.PI / 2, 3]] as const).forEach(([px, py, pz, ry, i]) => { const p = poster(i, 0.55); p.position.set(px, py, pz); p.rotation.y = ry; fixed.add(p); });
+  else for (let i = 0; i < 2 + index * 2; i++) { const p = poster(i, 1.2); p.position.set(-w / 2 + 5 + i * 4, 2.3, d / 2 - 0.02); p.rotation.y = Math.PI; fixed.add(p); }
+  if (company) { const sw = [2.6, 6, 9, 13][index], sign = screen(sw, sw * 0.16, 1200 / sw, (c, W, H) => { c.fillStyle = '#0a1420'; c.fillRect(0, 0, W, H); c.fillStyle = '#7ff0ff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `800 ${H * 0.62}px "Segoe UI",Arial`; c.fillText(company, W / 2, H * 0.54, W * 0.94); }, 1.5); sign.position.set(w / 2 - 0.09, index ? Math.min(h - 0.9, 4.3) : 2.75, index ? 0 : -0.9); sign.rotation.y = -Math.PI / 2; fixed.add(box(0.06, sw * 0.16 + 0.1, sw + 0.1, M.dark, [w / 2 - 0.05, sign.position.y, sign.position.z], 0.02)); root.add(sign); }
+  // Painted lanes on the floor of the halls
+  if (index) { const paint = std('#e8b22c', 0.8); for (const z of [-1, 1]) for (let x = -w / 2 + 1.5; x < w / 2 - 1.5; x += 1.4) { const l = box(0.9, 0.004, 0.09, paint, [x, 0.003, z * (d / 2 - 1.1)]); l.castShadow = false; fixed.add(l); } }
   root.add(fromChunks(bake(fixed)));
+  const sky: [THREE.Light, number][] = []; root.traverse(o => { if (o instanceof THREE.HemisphereLight || o instanceof THREE.DirectionalLight) sky.push([o, o.intensity]); });
   const board = screen(bw, bh, 1080 / bw, () => {}, 0.95); board.position.set(x, y, -d / 2 + 0.11); root.add(board);
-  return { root, board, boardBox: new THREE.Box3(new THREE.Vector3(x - bw / 2, y - bh / 2, -d / 2), new THREE.Vector3(x + bw / 2, y + bh / 2, -d / 2 + 0.15)) };
+  return { root, day: k => { for (const [l, full] of sky) l.intensity = full * (0.62 + 0.38 * k); }, board, boardBox: new THREE.Box3(new THREE.Vector3(x - bw / 2, y - bh / 2, -d / 2), new THREE.Vector3(x + bw / 2, y + bh / 2, -d / 2 + 0.15)) };
 }

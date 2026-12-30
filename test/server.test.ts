@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import WebSocket from 'ws';
-import { start } from '../server/app.ts';
+import { LIMITS, start } from '../server/app.ts';
 import { applyPatch } from '../shared/diff.ts';
 import type { World } from '../shared/types.ts';
 
@@ -67,4 +67,15 @@ test('a damaged save falls back to its backup', async () => {
   const s = await setup(), a = new Client(s.url); await a.enter({ create: 'Oops', look: look('Ann') }); await s.app.stop();
   const t = await setup(s.dir), b = new Client(t.url); await b.enter({ id: 'oops', look: look('Ann') }); await t.app.stop();
   writeFileSync(join(s.saves, 'oops.json'), '{"v":1,"mach'); const u = await setup(s.dir), c = new Client(u.url); await c.enter({ id: 'oops', look: look('Ann') }); assert.equal(c.world.name, 'Oops'); await u.app.stop();
+});
+
+test('floods from one visitor are refused, while others can still play', async () => {
+  const s = await setup(), from = (ip: string) => new WebSocket(`ws://${s.url}/ws`, { headers: { 'x-forwarded-for': `9.9.9.9, ${ip}` } }), result = (ws: WebSocket) => new Promise<string>(r => { ws.on('open', () => r('open')); ws.on('error', e => r(e.message)); });
+  const all = await Promise.all(Array.from({ length: LIMITS.socketsEach + 5 }, () => result(from('5.5.5.5')))); assert.equal(all.filter(x => x === 'open').length, LIMITS.socketsEach); assert.match(all.find(x => x !== 'open')!, /429/);
+  assert.equal(await result(from('6.6.6.6')), 'open');
+  const get = (ip: string) => fetch(`http://${s.url}/`, { headers: { 'x-forwarded-for': ip } }).then(r => r.status); let last = 200; for (let i = 0; i <= LIMITS.pagesEach; i++) last = await get('7.7.7.7'); assert.equal(last, 429); assert.equal(await get('8.8.8.8'), 200); await s.app.stop();
+});
+
+test('a new company can start as a full campus', async () => {
+  const s = await setup(), a = new Client(s.url); await a.enter({ create: 'Big One', example: true, look: look('Ann') }); assert.equal(a.world.name, 'Big One'); assert.equal(a.world.location, 3); assert.ok(a.world.machines.length > 100); await s.app.stop();
 });

@@ -11,6 +11,8 @@ A co-op data center tycoon game for the browser. Up to four friends share one co
 
 To let friends join over the internet, follow [deploy/README.md](deploy/README.md).
 
+The start screen can also open an example: a full campus with 80 racks. On your own server, type a company name and choose **Start with a full campus**.
+
 Companies are saved in the `saves` folder, with backups. Copy that folder to move them to another PC. A company pauses when nobody is online.
 
 ## Controls
@@ -21,7 +23,14 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | E | Open what you look at; hold to repair |
 | C | Pull a cable from what you look at, lay it on the floor and connect it. On a rack, press it again to switch between power, coolant and network. You can also hold C and let go on the other machine |
 | 1, 2, 3 | Shortcuts for power, coolant and network |
+| U | Upgrade the rack you look at. The Racks tab upgrades all of them |
 | G | Move a machine |
+| T, in the shop | Order it as a crate and carry it in together, for a discount |
+| H | High five |
+| 4, 5, 6 | Wave, dance or cheer |
+| Space | Jump, also onto low machines |
+| O | Orbit view, from level 13 |
+| V | See your own robot |
 | B | Shop |
 | Tab | Mission Board: campaign, products, racks, expansion |
 
