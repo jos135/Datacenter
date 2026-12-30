@@ -36,7 +36,7 @@ export interface World {
   known: Record<string, { mix: boolean; audience: boolean }>;
   counts: { launches: Record<Kind, number>; biggest: number; best: number; updates: number; repairs: number; streak: number };
   coins: number; coinPrice: number; coinHistory: number[];
-  model: { gen: number; done: number }; ai: { open: boolean; users: number };
+  model: { gen: number; done: number; name?: string }; ai: { open: boolean; users: number };
   core: { stage: number }; swarm: Swarm; nextFault: number;
   crates: Crate[]; crisis: Crisis | null; nextCrisis: number; spirit: number; fiveIn: number; crew: CrewStat[];
   rivals: { income: number; beaten: boolean }[]; deals: Deal[]; dealsDone: number; heat: { wait: number; left: number } | null; nextSurprise: number; news: { at: number; text: string }[];
@@ -67,5 +67,5 @@ export type Command =
   | { c: 'rocket'; size: number } | { c: 'liftoff' } | { c: 'awaken' }
   | { c: 'coffee'; id: number } | { c: 'repair'; id: number }
   | { c: 'order'; kind: string; x: number; z: number; r: number } | { c: 'lift'; id: number } | { c: 'crateBack'; id: number }
-  | { c: 'labStart'; type: string; size: number; data: string } | { c: 'labShare'; share: number } | { c: 'labPick'; card: string; pick: number } | { c: 'labStop' } | { c: 'labSell'; id: number } | { c: 'labUse'; id: number; product: number }
+  | { c: 'labStart'; type: string; size: number; data: string; name?: string } | { c: 'labName'; id: number; name: string } | { c: 'labShare'; share: number } | { c: 'labPick'; card: string; pick: number } | { c: 'labStop' } | { c: 'labSell'; id: number } | { c: 'labUse'; id: number; product: number }
   | { c: 'fix'; id: number } | { c: 'five' } | { c: 'accept'; id: number } | { c: 'refuse'; id: number } | { c: 'study'; id: string } | { c: 'perk'; id: string } | { c: 'hat'; id: string } | { c: 'play'; id: number };

@@ -76,8 +76,12 @@ export const newLab = (): World['lab'] => ({ run: null, models: [], sold: {}, tr
 const steady = (r: LabRun) => (r.time ? r.good / r.time : 1);
 export const labScore = (r: LabRun) => Math.round(Math.max(5, Math.min(100, DATA.find(d => d.id === r.data)!.start + 22 * Math.min(1, r.done / r.work) + 8 * steady(r) + r.bonus + (r.by.length > 1 ? 3 : 0))));
 
+/** `RUN` and `HOUSE` stand for the model in training and the house model where a model id is asked. */
+export const RUN = 0, HOUSE = -1, NAME = 24;
+const tidy = (name: unknown) => String(name ?? '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, NAME).trim();
+export const houseName = (w: World) => w.model.name ?? 'House model';
 /** All of these return why it can't be done, or an empty string. */
-export function labStart(w: World, type: unknown, size: unknown, data: unknown, who: string) {
+export function labStart(w: World, type: unknown, size: unknown, data: unknown, who: string, name?: unknown) {
   const s = SIZES[size as number], d = DATA.find(q => q.id === data), t = TYPES.find(q => q.id === type);
   if (!s || !d || !t || !Number.isInteger(size)) return 'Choose a type, a size and data.';
   if (w.level < Math.max(LAB_LEVEL, s.level)) return `Unlocks at level ${Math.max(LAB_LEVEL, s.level)}.`;
@@ -85,8 +89,15 @@ export function labStart(w: World, type: unknown, size: unknown, data: unknown, 
   if (w.lab.models.length >= SHELF) return 'The shelf is full. Sell or use a model first.';
   const price = dataPrice(size as number, d.id); if (w.money < price) return `You need $${price.toLocaleString('en-US')}.`;
   w.money -= price; const words = t.words.split(' ');
-  w.lab.run = { type: t.id, size: size as number, data: d.id, name: `${words[w.lab.trained % words.length]} ${w.lab.trained + 1}`, work: s.work * d.work, done: 0, speed: 1, bonus: 0, good: 0, time: 0, asked: 0, seen: [], ask: null, last: null, by: [who] };
+  w.lab.run = { type: t.id, size: size as number, data: d.id, name: tidy(name) || `${words[w.lab.trained % words.length]} ${w.lab.trained + 1}`, work: s.work * d.work, done: 0, speed: 1, bonus: 0, good: 0, time: 0, asked: 0, seen: [], ask: null, last: null, by: [who] };
   return '';
+}
+export function labName(w: World, id: unknown, name: unknown) {
+  const text = tidy(name); if (!text) return 'Type a name first.';
+  if (id === HOUSE && w.level < 8) return 'Unlocks at level 8.';
+  const m = id === RUN ? w.lab.run : id === HOUSE ? w.model : w.lab.models.find(q => q.id === id); if (!m) return 'That model is gone.';
+  // A product shows the name its model had when it went in.
+  m.name = text; return '';
 }
 export function labPick(w: World, card: unknown, pick: unknown, who: string, emit: Emit) {
   const r = w.lab.run, a = r?.ask; if (!r || !a || a.card !== card) return 'This is already decided.';
