@@ -2,6 +2,7 @@ import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, nextUp, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
 import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { acceptDeal } from './market.ts';
+import { labPick, labSell, labStart, labStop, labUse, SHARES } from './lab.ts';
 import { COUNTDOWN, MIND, ROCKETS, SWARM } from './orbit.ts';
 import { choosePerk, fx, study } from './research.ts';
 import { HATS } from './style.ts';
@@ -251,7 +252,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       const t = w.products.find(q => q.id === c.id) ?? no('That product is gone.');
       if (w.projects.some(q => q.target === t.id)) no('An update is already in development.');
       if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
-      const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, viral: _w, copy: _c, ...plan } = t;
+      const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, viral: _w, copy: _c, model: _m, ...plan } = t;
       w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35 * fx(w, 'patch', 0.6), done: 0, type: 'update', target: t.id, hot: false });
       return;
     }
@@ -267,6 +268,12 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       m.worker = { role: c.role, name }; emit({ type: 'good', text: `${name} joins as ${ROLES[c.role].name.toLowerCase()}.`, sound: 'cash' });
       return;
     }
+    case 'labStart': { const why = labStart(w, c.type, c.size, c.data, me.name); if (why) no(why); emit({ type: 'toast', text: `${me.name} started training ${w.lab.run!.name}.`, sound: 'part' }); return; }
+    case 'labShare': w.lab.share = SHARES.find(q => q.v === c.share)?.v ?? no('Bad value.'); return;
+    case 'labPick': { const why = labPick(w, c.card, c.pick, me.name, emit); if (why) no(why); return; }
+    case 'labStop': { const why = labStop(w, emit); if (why) no(why); return; }
+    case 'labSell': { const why = labSell(w, c.id, emit); if (why) no(why); return; }
+    case 'labUse': { const why = labUse(w, c.id, c.product, emit); if (why) no(why); return; }
     case 'fire': { const m = find(c.id); if (DEF[m.kind].role !== 'desk') no('Nobody works here.'); delete m.worker; return; }
     case 'expand': {
       const next = PLACES[w.location + 1] ?? no('This is the biggest location.');

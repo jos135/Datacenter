@@ -3,6 +3,7 @@ import { goalsDone, LEVELS } from './campaign.ts';
 import { andList, CRISES, slowdown, spiritBoost, stat, tickCrew, together } from './crew.ts';
 import { fx, knows } from './research.ts';
 import { boost, HEAT, onLaunch, onUpdate, tickMarket } from './market.ts';
+import { labNeed, newLab, tickLab } from './lab.ts';
 import { newSwarm, ROCKETS, SAT, tickSwarm } from './orbit.ts';
 import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
@@ -25,7 +26,7 @@ export function newWorld(name: string, seed = 1): World {
     coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, swarm: newSwarm(), nextFault: 60,
     crates: [], crisis: null, nextCrisis: 240, spirit: 0, fiveIn: 0, crew: [],
     rivals: [], deals: [], dealsDone: 0, heat: null, nextSurprise: 60, news: [],
-    research: { points: 0, done: [] }, perks: [], hats: [],
+    research: { points: 0, done: [] }, perks: [], hats: [], lab: newLab(),
   };
 }
 
@@ -91,7 +92,7 @@ function utilities(w: World, dt: number, emit: Emit) {
   return { pool, kw, running: racks.filter(m => m.s!.on).length };
 }
 
-function breakIt(w: World, m: Machine, emit: Emit, text?: string) {
+export function breakIt(w: World, m: Machine, emit: Emit, text?: string) {
   const type = DEF[m.kind].fault!;
   m.fault = { type, step: 0, age: 0 };
   emit({ type: 'bad', text: text ?? `${DEF[m.kind].name}: ${FAULTS[type].name.toLowerCase()}. Look at it and hold E.`, sound: 'alarm' });
@@ -104,6 +105,8 @@ export function repairStep(w: World, m: Machine, emit: Emit, who: string) {
   if (m.fault.step >= repairSteps(w, m)) {
     delete m.fault; w.counts.repairs++;
     const people = by.filter(n => !w.machines.some(q => q.worker?.name === n)); for (const n of people) stat(w, n).repairs++;
+    // Keeping the racks running is half of the work in the AI lab.
+    const run = w.lab.run; if (run) for (const n of people) if (!run.by.includes(n)) run.by.push(n);
     if (people.length) together(w, people, people.length > 1 ? 9 : 3);
     emit({ type: 'good', text: `${andList(by)} repaired the ${DEF[m.kind].name.toLowerCase()}.`, sound: 'fixed' });
   }
@@ -185,13 +188,17 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   // Satellites work along with the racks that are set to build.
   const orbit = w.swarm.sats * SAT.cu; w.compute = r2(w.compute + orbit); pool.build += orbit;
 
+  // The AI lab gets its share of these racks, all racks set to training, and whatever the products leave.
+  const need = labNeed(w, dt), trained = Math.min(need, pool.train * dt), held = Math.min(need - trained, pool.build * w.lab.share * dt), speed = projectSpeed(w);
+
   // Products in development share the racks that are set to build.
-  let left = pool.build * projectSpeed(w) * dt, waiting = w.projects.slice().sort((a, b) => (a.work - a.done) - (b.work - b.done));
+  let left = (pool.build * dt - held) * speed, waiting = w.projects.slice().sort((a, b) => (a.work - a.done) - (b.work - b.done));
   while (waiting.length && left > 1e-9) {
     const p = waiting.shift()!, cap = ['core', 'sat', 'mind'].includes(p.type) ? Infinity : p.work / minSeconds(p.type === 'update' ? 0 : p.scope) * dt;
     const give = Math.min(left / (waiting.length + 1), cap, p.work - p.done);
     p.done += give; left -= give;
   }
+  if (w.lab.run) tickLab(w, dt, trained + held + Math.min(need - trained - held, left / speed), emit);
   for (const p of w.projects.filter(x => x.done >= x.work - 1e-6)) { w.projects.splice(w.projects.indexOf(p), 1); launch(w, p, emit); }
 
   // Money
@@ -217,9 +224,9 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
     w.coinPrice = r2(Math.max(35, Math.min(260, w.coinPrice * (1 + (random(w) - 0.5) * 0.16) + (100 - w.coinPrice) * 0.03)));
     w.coinHistory = [...w.coinHistory.slice(-47), w.coinPrice];
   }
-  if (pool.train > 0) {
-    w.model.done += pool.train * dt;
-    if (w.model.done >= modelWork(w.model.gen)) { w.model.done = 0; w.model.gen++; emit({ type: 'good', text: `AI model generation ${w.model.gen} is trained. Products now score higher.`, sound: 'level' }); }
+  if (pool.train > 0 && w.level >= 8) {
+    w.model.done += pool.train * dt - trained;
+    if (w.model.done >= modelWork(w.model.gen)) { w.model.done = 0; w.model.gen++; emit({ type: 'good', text: `House model ${w.model.gen} is trained. Products now score higher.`, sound: 'level' }); }
   }
 
   w.trend.left -= dt;

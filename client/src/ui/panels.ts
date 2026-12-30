@@ -3,6 +3,7 @@ import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWor
 import { MIND, PER_PLANE, PLANES, ROCKETS, SAT, SWARM } from '../../../shared/orbit.ts';
 import { planUpgrades } from '../../../shared/upgrade.ts';
 import { LEVELS } from '../../../shared/campaign.ts';
+import { ASK_SECONDS, CARD, DATA, dataPrice, demand, EARLY, LAB_LEVEL, labScore, labSeconds, modelBoost, modelPrice, SHARES, SHELF, SIZES, TYPE, TYPES, wanted } from '../../../shared/lab.ts';
 import { spiritBoost } from '../../../shared/crew.ts';
 import { COPIED, dealGoal, dealText, rank, RIVALS, VIRAL } from '../../../shared/market.ts';
 import { costOf, names, partCost, saleValue, upgradeCost } from '../../../shared/commands.ts';
@@ -19,6 +20,7 @@ import { View } from '../view';
 /** What the player is choosing in the open panel. */
 export const choice = {
   guide: store.get('g2g-guide') !== '0', tab: 'goals', menu: 'game', shop: 'Racks', bay: 0, sell: 0, cancel: 0,
+  lab: { type: 'chat', size: 0, data: 'web' }, labFor: 0,
   /** The player typed this name, so keep it when the genre changes. */
   typed: false,
   plan: { kind: 'game', genre: 'farm', audience: 1, price: 1, scope: 0, mix: [4, 3, 3], name: '' } as Plan,
@@ -90,7 +92,7 @@ function rackPanel(w: World, m: Machine, foot: string, frame: string) {
 
 export const goalList = (w: World) => LEVELS[w.level - 1].goals.map(g => { const v = Math.min(g.target, g.value(w)), done = v >= g.target, f = (n: number) => (g.money ? cash(n) : big(Math.floor(n))); return `<div class="goal ${done ? 'done' : ''}"><span>${done ? 'Done' : g.target > 1 ? `${f(v)} / ${f(g.target)}` : ''}</span>${g.text}${done ? '' : `<small>${g.hint}</small>${g.target > 1 ? bar(v / g.target) : ''}`}</div>`; }).join('');
 
-const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['market', 'Market', 2], ['ideas', 'Research', 2], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', 8], ['core', 'Gigawatt Core', 12], ['sky', 'Satellites', 13]];
+const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['market', 'Market', 2], ['ideas', 'Research', 2], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', LAB_LEVEL], ['core', 'Gigawatt Core', 12], ['sky', 'Satellites', 13]];
 export function board(w: World) {
   if (!tabs.some(t => t[0] === choice.tab && t[2] <= w.level)) choice.tab = 'goals';
   const body = { goals, products, racks, market, ideas, team, places, business, ai, core, sky }[choice.tab]!(w);
@@ -108,7 +110,7 @@ function products(w: World) {
   const share = pool / Math.max(1, w.projects.length + 1), news = w.projects.filter(q => q.type === 'new').length, full = w.projects.length >= projectSlots(w.level), many = w.products.length + news >= productSlots(w.level);
   const pickers = (label: string, list: string[], field: string, now: number) => `<h3>${label}</h3><div class="pick">${list.map((t, i) => act('plan', t, { [field]: i }, i === now ? 'on' : '')).join('')}</div>`;
   const dev = w.projects.map(q => `<div class="row">${['core', 'sat', 'mind'].includes(q.type) ? '' : logo(q.genre, q.logo, 36)}<div><strong>${esc(q.name)}</strong> <small>${q.type === 'update' ? 'Update' : q.type === 'core' ? 'Core stage' : q.type === 'sat' || q.type === 'mind' ? 'Satellites' : `${KINDS[q.kind].name}, ${GENRE[q.genre].name}`}</small>${bar(q.done / q.work)}</div>${q.type === 'core' ? '' : act('cancel', choice.cancel === q.id ? 'Really stop' : 'Stop', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
-  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row live">${act('open', logo(q.genre, q.logo), `product:${q.id}`, 'plain')}<div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small>${q.viral ? `<b class="chip hot">Viral: ${VIRAL}x for ${clock(q.viral)}</b>` : ''}${q.copy ? `<b class="chip bad">Copied by ${RIVALS[q.copy.by].name}: ${Math.round((1 - COPIED) * 100)}% less. Update it!</b>` : ''}</div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}<div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div>`; }).join('');
+  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row live">${act('open', logo(q.genre, q.logo), `product:${q.id}`, 'plain')}<div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small>${q.viral ? `<b class="chip hot">Viral: ${VIRAL}x for ${clock(q.viral)}</b>` : ''}${q.copy ? `<b class="chip bad">Copied by ${RIVALS[q.copy.by].name}: ${Math.round((1 - COPIED) * 100)}% less. Update it!</b>` : ''}${q.model ? `<b class="chip ai">Runs on ${esc(q.model)}</b>` : ''}</div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}<div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div>`; }).join('');
   return `<div class="cols plan"><section><h2>Plan a product</h2>
   <p class="note">Trend: <b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
   <div class="pick">${(Object.keys(KINDS) as Kind[]).map(q => act('kind', KINDS[q].name, q, q === p.kind ? 'on' : '')).join('')}</div>
@@ -184,9 +186,40 @@ function business(w: World) {
   return `<h2>Rental</h2><p style="margin:4px 0 10px">Racks set to Rental earn steady money, whatever happens.</p><div class="facts">${fact('Rented out', `${big(pool('rent'))} cu`)}${fact('Income', cash(pool('rent') * RATE.rent * 60), 'a minute')}</div>
   ${w.level >= 7 ? `<h2>Mining</h2><p style="margin:4px 0 10px">Racks set to Mining dig GigaCoin. The price moves around $100.</p><div class="facts">${fact('Mining', `${big(pool('mine'))} cu`)}${fact('Wallet', `${big(w.coins)} coins`, cash(w.coins * w.coinPrice))}${fact('Price now', `$${w.coinPrice.toFixed(2)}`)}</div><svg viewBox="0 0 300 92" style="width:100%;height:110px" preserveAspectRatio="none" role="img" aria-label="Coin price over the last minutes"><polyline points="${pts}" fill="none" stroke="#ffb13d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>${send({ c: 'sellCoins' }, `Sell all for ${cash(w.coins * w.coinPrice)}`, 'main', w.coins < 0.01)}` : '<p><small>Mining unlocks at level 7.</small></p>'}`;
 }
-function ai(w: World) {
+/** The question that waits for an answer. Every company sees the answers in a different order. */
+const labAsk = (w: World) => { const a = w.lab.run!.ask!, c = CARD[a.card], n = c.options.length; return `<div class="ask"><header><strong>${c.text}</strong><span>${clock(a.left)}</span></header>${bar(a.left / ASK_SECONDS, 'var(--amber)')}<div class="answers">${c.options.map((_, i) => (i + a.turn) % n).map((i, k) => send({ c: 'labPick', card: c.id, pick: i }, `<kbd>${k + 1}</kbd> ${c.options[i].label}`)).join('')}</div></div>`; };
+function labRun(w: World) {
+  const r = w.lab.run!, v = r.done / r.work, early = v < EARLY, sure = choice.cancel === -1;
+  return `<h2>${esc(r.name)}</h2><p>${SIZES[r.size].name} ${TYPE[r.type].name.toLowerCase()}, trained by ${r.by.map(esc).join(' and ')}</p>
+  <div class="learn">${bar(v)}<small>${Math.floor(v * 100)}%</small></div>
+  <div class="facts" style="margin-top:12px">${fact('Score if you finish now', String(labScore(r)))}${fact('Worth', cash(modelPrice(w, { ...r, score: labScore(r) })), `${wanted(w).type === r.type ? 'wanted now' : ''}`)}${fact('Racks', r.time && r.good / r.time < 0.95 ? 'Shaky' : 'Steady', 'faults cost points')}</div>
+  ${r.ask ? labAsk(w) : `<p class="note calm">${r.last ? `${r.last.q > 0 ? '<b class="plus">Good choice.</b> ' : r.last.q < 0 ? '<b class="err">Oops.</b> ' : ''}${esc(r.last.text)}` : 'It is learning. A question comes up now and then.'}</p>`}
+  ${labShare(w)}
+  <div class="pick" style="margin-top:14px">${early ? act('labStop', sure ? 'Really throw it away' : 'Stop', '', sure ? 'warn' : '') : send({ c: 'labStop' }, 'Finish early')}</div>`;
+}
+const labShare = (w: World) => `<h3>Computing power for the lab</h3><div class="pick">${SHARES.map(s => send({ c: 'labShare', share: s.v }, s.name, w.lab.share === s.v ? 'on' : '')).join('')}</div><small>Part of the racks set to Products. The lab also gets what your products leave unused${w.level >= 8 ? ', and racks set to Training go to the lab first' : ''}.</small>`;
+function labForm(w: World) {
+  const p = choice.lab, t = TYPE[p.type], want = wanted(w), price = dataPrice(p.size, p.data), full = w.lab.models.length >= SHELF, d = DATA.find(q => q.id === p.data)!;
+  const pool = w.machines.reduce((s, m) => s + (m.slots ? (m.s?.out ?? 0) * ((m.mode ?? 'build') === 'build' ? w.lab.share : m.mode === 'train' ? 1 : 0) : 0), 0);
+  return `<h2>Train a model</h2><p>Your racks train it while you wait for money. Answer the questions well for a better score.</p>
+  <h3>Type</h3><div class="pick">${TYPES.map(q => act('lab', `${q.name}${want.type === q.id ? ' <b class="plus">+50%</b>' : ''}`, { type: q.id }, q.id === p.type ? 'on' : '')).join('')}</div>
+  <p style="margin-top:8px"><small>${t.about} Best in: ${t.fits.map(f => GENRE[f].name.toLowerCase()).join(', ')}. Buyers want a ${TYPE[want.type].name.toLowerCase()} for ${clock(want.left)}.</small></p>
+  <h3>Size</h3><div class="pick">${SIZES.filter(s => s.level <= w.level + 3).map((s, i) => act('lab', s.level > w.level ? `${s.name} (level ${s.level})` : s.name, { size: i }, i === p.size ? 'on' : '', s.level > w.level)).join('')}</div>
+  <h3>Training data</h3><div class="pick">${DATA.map(q => act('lab', `${q.name}${q.price ? `, ${cash(dataPrice(p.size, q.id))}` : ''}`, { data: q.id }, q.id === p.data ? 'on' : '')).join('')}</div><p style="margin-top:6px"><small>${d.about}</small></p>
+  ${labShare(w)}
+  <p style="margin:14px 0 10px">A score of 70 sells for about <b class="cash">${cash(SIZES[p.size].value * demand(w, p.type))}</b>. Training takes about ${pool ? clock(Math.max(labSeconds(p.size), SIZES[p.size].work * d.work / pool)) : 'forever: no rack is running'}.</p>
+  ${send({ c: 'labStart', ...p }, full ? 'The shelf is full: sell or use a model' : price ? `Start training for ${cash(price)}` : 'Start training', 'main', full || w.money < price)}`;
+}
+function labShelf(w: World) {
+  return `<h2>Finished models</h2><small>${w.lab.models.length} of ${SHELF} on the shelf. The same type sells for less if you sell it often.</small><div style="margin-top:8px">${w.lab.models.map(m => {
+    const on = choice.labFor === m.id, list = w.products.filter(p => !p.model).map(p => ({ p, b: modelBoost(m, p) })).sort((a, b) => Number(b.b.fits) - Number(a.b.fits) || b.p.peak * b.b.peak - a.p.peak * a.b.peak).slice(0, 5);
+    return `<div class="row live"><div><strong>${esc(m.name)}</strong> <small>${SIZES[m.size].name} ${TYPE[m.type].name.toLowerCase()}, score ${m.score}</small></div>${send({ c: 'labSell', id: m.id }, `Sell for ${cash(modelPrice(w, m))}`, 'main')}${act('labFor', 'Use in a product', on ? 0 : m.id, on ? 'on' : '', !w.products.length)}${on ? `<div class="due use">${list.map(({ p, b }) => send({ c: 'labUse', id: m.id, product: p.id }, `${esc(p.name)} <small>${b.fits ? 'perfect match, ' : ''}${b.score > 0 ? `+${b.score} score, ` : ''}${Math.round((b.peak - 1) * 100)}% more income</small>`)).join('') || '<small>Every product already has a model.</small>'}</div>` : ''}</div>`;
+  }).join('') || '<p>Nothing yet. A finished model can be sold for quick money, or used in one of your products.</p>'}</div>${w.lab.trained ? `<p style="margin-top:10px"><small>${w.lab.trained} trained so far. Best score: ${w.lab.best}.</small></p>` : ''}`;
+}
+function ai(w: World) { return `<div class="cols lab"><section>${w.lab.run ? labRun(w) : labForm(w)}</section><section>${labShelf(w)}</section>${w.level >= 8 ? `<section>${house(w)}</section>` : ''}</div>`; }
+function house(w: World) {
   const pool = (k: string) => w.machines.filter(m => m.mode === k).reduce((s, m) => s + (m.s?.out ?? 0), 0), work = modelWork(w.model.gen), train = pool('train');
-  return `<h2>Model lab</h2><p style="margin:4px 0 10px">Racks set to Training work on the next generation. Every generation makes your products score higher and attracts more AI users.</p><div class="facts">${fact('Current model', w.model.gen ? `Generation ${w.model.gen}` : 'None')}${fact('Training', `${big(train)} cu`)}${fact('Next one ready in', train ? clock((work - w.model.done) / train) : 'Not training')}</div>${bar(w.model.done / work)}
+  return `<h2>House model</h2><p style="margin:4px 0 10px">The big one, which stays yours. Racks set to Training work on it when the lab does not need them. Every generation makes your products score higher and attracts more AI users.</p><div class="facts">${fact('Current model', w.model.gen ? `Generation ${w.model.gen}` : 'None')}${fact('Training', `${big(train)} cu`)}${fact('Next one ready in', train ? clock((work - w.model.done) / train) : 'Not training')}</div>${bar(w.model.done / work)}
   <h2 style="margin-top:22px">AI platform</h2>${w.level < 9 ? '<p><small>Unlocks at level 9.</small></p>' : w.ai.open ? `<p style="margin:4px 0 10px">Racks set to AI platform serve your users. More racks than the demand does not help.</p><div class="facts">${fact('Users', big(Math.round(w.ai.users)))}${fact('Serving', `${big(pool('ai'))} cu`, `demand ${big(aiDemand(w.model.gen))} cu`)}${fact('Income', cash(w.ai.users / 25 * RATE.ai * 60), 'a minute')}</div>` : `<p style="margin:4px 0 10px">Let the world talk to your model.</p>${send({ c: 'openAi' }, w.model.gen ? 'Open the platform' : 'Train a model first', 'main', !w.model.gen)}`}`;
 }
 function core(w: World) {

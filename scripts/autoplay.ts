@@ -3,12 +3,13 @@
 import { aiDemand, CORE, DEF, GENRE, GENRES, MODES, PART, PARTS, PLACES, productSlots, projectSlots, SCOPES, type PartType } from '../shared/catalog.ts';
 import { goalsDone, LEVELS } from '../shared/campaign.ts';
 import { apply, freePort, placeProblem, Refused } from '../shared/commands.ts';
+import { CARD, SIZES, TYPES, wanted } from '../shared/lab.ts';
 import { ROCKETS, SWARM } from '../shared/orbit.ts';
 import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, rackSpec, tick } from '../shared/sim.ts';
 import type { CableKind, Command, Kind, Machine, Mode, Player, World } from '../shared/types.ts';
 
-export function autoplay(seed = 1, maxHours = 14, log = false) {
+export function autoplay(seed = 1, maxHours = 14, log = false, useLab = true) {
   const w = newWorld('Auto', seed), me: Player = { id: 'a', name: 'Auto', color: '#ffffff', face: 0, x: 0, z: 0, yaw: 0, pitch: 0, coffee: 0 };
   const times: number[] = [], goals: { level: number; text: string; at: number }[] = [], reached = new Set<string>(); let level = 1, win = false; const refused = new Map<string, number>();
   const wait = (s: number) => {
@@ -116,6 +117,16 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     };
     for (const m of r) { const k = want(m); if (m.mode !== k && MODES.find(q => q.id === k)!.level <= w.level) act({ c: 'mode', id: m.id, mode: k }, 0.5); }
   }
+  /** A player who trains models while waiting, and who picks the best answer two out of three times. */
+  let labMoney = 0, guess = 0;
+  function lab() {
+    if (!useLab || w.level < 2) return;
+    const r = w.lab.run;
+    if (r?.ask) { const o = CARD[r.ask.card].options, best = o.reduce((a, q, i) => (q.q > o[a].q ? i : a), 0); act({ c: 'labPick', card: r.ask.card, pick: guess++ % 3 < 2 ? best : (best + 1) % 3 }, 6); }
+    if (w.lab.run) return;
+    for (const m of [...w.lab.models]) { const was = w.money; act({ c: 'labSell', id: m.id }, 0); labMoney += w.money - was; }
+    act({ c: 'labStart', type: guess % 2 ? wanted(w).type : TYPES[w.lab.trained % TYPES.length].id, size: SIZES.findLastIndex(q => q.level <= w.level && (q.work / Math.max(1, w.compute) < 240 || q.level === 2)), data: 'web' }, 6);
+  }
   put('rack1'); act({ c: 'fill', id: w.machines[0].id }, 15);
   for (const [k, id] of [['power', 'gen1'], ['coolant', 'cool1'], ['network', 'net1']] as const) { const m = put(id)!; void m; connect(w.machines[0], k); }
   while (!win && w.clock < maxHours * 3600) {
@@ -123,7 +134,7 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     for (const d of w.deals) if (!d.on && d.type !== 'rent') act({ c: 'accept', id: d.id }, 2);
     for (const s of [...w.crisis?.spots ?? []]) { wait(5); me.x = s.x; me.z = s.z; while (w.crisis?.spots.some(q => q.id === s.id)) if (!act({ c: 'fix', id: s.id }, 1)) break; }
     { const p = PERKS.filter(q => q.place === perkChoice(w)); if (p.length) act({ c: 'perk', id: p[seed % 3].id }, 5); const t = TOPICS.find(q => q.level <= w.level && q.cost <= w.research.points && !w.research.done.includes(q.id) && (!q.needs || w.research.done.includes(q.needs))); if (t) act({ c: 'study', id: t.id }, 3); }
-    products();
+    lab(); products();
     if (w.level >= 4 && w.location < 3 && PLACES[w.location + 1].level <= w.level) act({ c: 'expand' }, 5);
     const team = w.machines.filter(m => m.worker), want = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6][w.level] ?? 6;
     if (team.filter(m => m.worker!.role !== 'drone').length < want && w.money > 12000) { const d = put('desk'); if (d) act({ c: 'hire', id: d.id, role: (['technician', 'developer', 'marketer'] as const)[team.length % 3] }, 5); }
@@ -145,11 +156,11 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     if (w.level < 12 || w.projects.some(p => ['core', 'sat', 'mind'].includes(p.type))) grow();
     wait(3);
   }
-  return { w: w as World, times, goals, win, refused, done: goalsDone(w) };
+  return { w: w as World, times, goals, win, refused, labMoney, done: goalsDone(w) };
 }
 
 if (process.argv[1]?.endsWith('autoplay.ts')) {
-  const t = Date.now(), r = autoplay(Number(process.argv[2] ?? 1), 14, true);
+  const t = Date.now(), r = autoplay(Number(process.argv[2] ?? 1), 14, true, process.argv[3] !== 'nolab');
   console.log(r.win ? 'Campaign finished.' : `Stuck at level ${r.w.level}: ${LEVELS[r.w.level - 1].goals.map(g => `${g.text} ${Math.round(g.value(r.w))}/${g.target}`).join('; ')}`, `${Date.now() - t} ms`);
-  console.log(`cash ${Math.round(r.w.money)} income ${r.w.income} compute ${r.w.compute}`, Object.fromEntries(r.refused));
+  console.log(`cash ${Math.round(r.w.money)} income ${r.w.income} compute ${r.w.compute} | ${r.w.lab.trained} models sold for ${Math.round(r.labMoney)}, best ${r.w.lab.best}`, Object.fromEntries(r.refused));
 }

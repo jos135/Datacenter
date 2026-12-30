@@ -40,6 +40,7 @@ const grows = ['board racks', 'board team', 'board products', 'board ideas'];
 for (const stage of ['new', 'full']) {
   if (stage === 'full') {
     const full = exampleWorld(); full.machines[20].fault = { type: 'card', step: 0, age: 0 }; Object.assign(full.machines.find(m => m.slots), { kind: 'rack5' }); full.money = 1e6;
+    const one = { type: 'chat', size: 5, score: 88 }; Object.assign(full.lab, { models: [1, 2, 3, 4, 5].map(i => ({ ...one, id: 9000 + i, name: `Chatterbox ${i}` })), run: { type: 'image', size: 5, data: 'web', name: 'Palette 6', work: 6e9, done: 3e9, speed: 1, bonus: 9, good: 50, time: 50, asked: 4, seen: [], ask: { card: 'extra', left: 9999, turn: 1 }, last: null, by: ['Ann', 'Bob'] }, trained: 6, best: 88 }); await a.evaluate(() => { window.g2g.choice.labFor = 9001; });
     for (const k of Object.keys(full)) world[k] = full[k]; await until(a, n => window.g2g.game.world.machines.length === n, full.machines.length);
   }
   for (const size of sizes) {

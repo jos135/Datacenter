@@ -29,6 +29,7 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | H | High five |
 | 4, 5, 6 | Wave, dance or cheer |
 | Space | Jump, also onto low machines |
+| L | AI lab, from level 2. In the lab, 1, 2 and 3 answer a question |
 | O | Orbit view, from level 13 |
 | V | See your own robot |
 | B | Shop |
