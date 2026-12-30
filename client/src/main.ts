@@ -1,137 +1,173 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { N8AOPass } from 'n8ao';
-import { buildGarage, ROOM } from './world/garage';
-import { animated, type RackSpec, type Slot } from './world/machines';
+import { DEF, GENRES, PLACES } from '../../shared/catalog.ts';
+import { LEVELS } from '../../shared/campaign.ts';
+import { apply } from '../../shared/commands.ts';
+import { applyPatch } from '../../shared/diff.ts';
+import { newWorld, tick } from '../../shared/sim.ts';
+import type { ToClient } from '../../shared/room.ts';
+import type { CableKind, Command, GameEvent, Kind, Player } from '../../shared/types.ts';
+import { Controls, type Ui } from './controls';
+import { big, cash, clock, cmd, esc, game, me } from './game';
+import { hasServer, Online, playSolo, soloSave, store, type Company, type Handlers, type Look } from './net';
+import { muted, play, setHum, setMuted, wake } from './sound';
+import { morph } from './ui/morph';
+import { board, choice, goalList, machine, menu, shop } from './ui/panels';
+import { View } from './view';
+import { FACES } from './world/bot';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const canvas = $<HTMLCanvasElement>('view');
-const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const view = new View($<HTMLCanvasElement>('view'));
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color('#0b0f14');
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.32;
-const { racks, blockers, tags } = buildGarage(scene);
-
-const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 40);
-let yaw = 0.12, pitch = -0.1;
-camera.position.set(0.5, 1.55, 1.9);
-
-const composer = new EffectComposer(renderer);
-const ao = new N8AOPass(scene, camera, 1, 1);
-ao.configuration.aoRadius = 0.45; ao.configuration.distanceFalloff = 0.6; ao.configuration.intensity = 3.2; ao.configuration.gammaCorrection = false;
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.45, 1.25);
-composer.addPass(ao); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(new SMAAPass());
-
-let high = true;
-function resize() {
-  const ratio = Math.min(devicePixelRatio, high ? 2 : 1);
-  renderer.setPixelRatio(ratio); composer.setPixelRatio(ratio);
-  renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+// ---------- Panels ----------
+let open: { name: string; id: number } | null = null, shown = '', pressing = false;
+function draw(force = false) {
+  const w = game.world, p = $('panel'); p.hidden = !open || !w; if (!open || !w) return;
+  if (!force && pressing) return;
+  const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
+  if (!html) { ui.close(); return; }
+  if (html === shown) return;
+  morph(p, shown = html);
 }
-addEventListener('resize', resize);
-$('quality').addEventListener('click', e => {
-  high = !high;
-  (e.currentTarget as HTMLElement).textContent = `Quality: ${high ? 'high' : 'low'}`;
-  ao.enabled = true; ao.configuration.halfRes = !high; bloom.enabled = high;
-  resize(); canvas.focus();
-});
-resize();
-
-// Look and walk
-const keys = new Set<string>();
-addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey) return;
-  keys.add(e.code);
-  if (e.code === 'KeyE' && !e.repeat) togglePanel();
-  if (e.code === 'Escape') $('panel').hidden = true;
-  if (e.code.startsWith('Arrow')) e.preventDefault();
-});
-addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
-const turn = (dx: number, dy: number, k = 0.0032) => { yaw -= dx * k; pitch = THREE.MathUtils.clamp(pitch - dy * k, -1.4, 1.4); };
-let drag: number | null = null, lx = 0, ly = 0;
-canvas.addEventListener('pointerdown', e => { drag = e.pointerId; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(drag); canvas.focus(); });
-canvas.addEventListener('pointermove', e => { if (e.pointerId === drag) { turn(e.clientX - lx, e.clientY - ly); lx = e.clientX; ly = e.clientY; } });
-canvas.addEventListener('pointerup', () => { drag = null; });
-canvas.addEventListener('pointercancel', () => { drag = null; });
-
-const R = 0.28;
-const free = (x: number, z: number) => Math.abs(x) < ROOM.w / 2 - R && Math.abs(z) < ROOM.d / 2 - R && !blockers.some(b => x > b.x0 - R && x < b.x1 + R && z > b.z0 - R && z < b.z1 + R);
-let bob = 0;
-function walk(dt: number) {
-  const on = (...c: string[]) => c.some(k => keys.has(k)) ? 1 : 0;
-  const f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), s = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft');
-  if (f || s) {
-    const l = Math.hypot(f, s), v = 2.6 * dt / l, sin = Math.sin(yaw), cos = Math.cos(yaw);
-    const x = camera.position.x + (-sin * f + cos * s) * v, z = camera.position.z + (-cos * f - sin * s) * v;
-    if (free(x, camera.position.z)) camera.position.x = x;
-    if (free(camera.position.x, z)) camera.position.z = z;
-    bob += dt * 9;
-  }
-  camera.position.y = 1.55 + Math.sin(bob) * 0.018;
-  camera.rotation.set(pitch, yaw, 0, 'YXZ');
-}
-
-// Rack panel
-const partName: Record<Slot, [string, string]> = {
-  gpu: ['Kestrel G2 graphics card', '6 cu'], ram: ['Ribbon 64 GB memory', 'Fitted'], cpu: ['Anvil 16 processor', 'Fitted'],
-  disk: ['Drawer disk array', 'Fitted'], psu: ['2 kW power supply', 'Fitted'], empty: ['Empty bay', 'Add part'],
+const ui: Ui = {
+  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; open = { name, id }; controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
+  close() { if (!open) return; open = null; shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
+  isOpen: () => !!open || !$('chatform').hidden || !$('start').hidden,
+  chat() { controls.keys.clear(); controls.unlock(); $('chatform').hidden = false; $('chattext').focus(); },
+  toast(text, type = 'toast') { const el = document.createElement('div'); el.className = `card toast ${type}`; el.textContent = text; $('toasts').append(el); while ($('toasts').children.length > 4) $('toasts').firstChild!.remove(); setTimeout(() => el.remove(), Math.max(3500, text.length * 75)); },
 };
-const ray = new THREE.Raycaster(); ray.far = 3.2;
-let target: RackSpec | null = null;
-function aim() {
-  ray.setFromCamera(new THREE.Vector2(), camera);
-  let o: THREE.Object3D | null = ray.intersectObjects(racks, true)[0]?.object ?? null;
-  while (o && !o.userData.rack) o = o.parent;
-  target = (o?.userData.rack as RackSpec) ?? null;
-  $('prompt').hidden = !target || !$('panel').hidden;
-  if (target) $('prompt-name').textContent = target.name;
-}
-function togglePanel() {
-  const p = $('panel');
-  if (!p.hidden || !target) { p.hidden = true; return; }
-  p.innerHTML = `<h2>${target.name}<small>${target.output === "0 cu" ? "Needs parts" : "Running"}</small></h2><dl><div><dt>Output</dt><dd>${target.output}</dd></div><div><dt>Power</dt><dd>${target.watts}</dd></div><div><dt>Cooling</dt><dd>18 °C</dd></div></dl><ul>${target.slots.map(s => `<li class="${s}"><span>${partName[s][0]}</span><span>${partName[s][1]}</span></li>`).join('')}</ul><button type="button" id="close">Close</button>`;
-  p.hidden = false;
-  $('close').addEventListener('click', () => { p.hidden = true; canvas.focus(); });
-}
+const controls = new Controls(view, ui);
 
-// Name tags
-const tagEls = tags.map(t => {
-  const el = document.createElement('div'); el.className = 'tag'; el.textContent = t.text; el.style.borderLeft = `4px solid ${t.color}`; $('tags').append(el); return el;
+const todo: Record<string, (a: string) => void> = {
+  open: a => { const [n, id] = a.split(':'); if (open?.name === n && !id) ui.close(); else ui.open(n, Number(id ?? 0)); }, close: () => ui.close(),
+  cmd: a => cmd(JSON.parse(a)), shop: a => { choice.shop = a; }, place: a => controls.start(a), bay: a => { choice.bay = Number(a); },
+  move: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.start(m.kind, m.id); }, sell: a => { choice.sell = Number(a); },
+  tab: a => { choice.tab = a; if (open?.name !== 'board') ui.open('board'); else $('panel').querySelector('main')?.scrollTo(0, 0); },
+  kind: a => { const g = GENRES.find(q => q.kind === a)!; Object.assign(choice.plan, { kind: a as Kind, genre: g.id }); }, plan: a => { Object.assign(choice.plan, JSON.parse(a)); },
+  mix: a => { const { i, d } = JSON.parse(a); choice.plan.mix[i] += d; },
+  develop: () => { cmd({ c: 'develop', plan: choice.plan }); choice.plan = { ...choice.plan, mix: [...choice.plan.mix], name: '' }; (document.activeElement as HTMLElement | null)?.blur(); },
+  cancel: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'cancel', id }); choice.cancel = 0; } else choice.cancel = id; },
+  retire: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'retire', id }); choice.cancel = 0; } else choice.cancel = id; },
+  quality: () => view.quality(!view.high), mute: () => setMuted(!muted), leave: () => leave(),
+};
+document.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-do]'); if (!b || (b as HTMLButtonElement).disabled) return;
+  wake(); if (b.dataset.do !== 'open') play('click'); if (b.dataset.do !== 'develop' && document.activeElement?.id === 'pname') b.focus(); todo[b.dataset.do!]?.(b.dataset.a ?? ''); draw(true);
 });
-const v = new THREE.Vector3();
-function placeTags() {
-  tags.forEach((t, i) => {
-    v.copy(t.at.position).setY(1.62).project(camera);
-    tagEls[i].style.display = v.z < 1 ? '' : 'none';
-    tagEls[i].style.transform = `translate(${(v.x + 1) / 2 * innerWidth}px,${(1 - v.y) / 2 * innerHeight}px) translate(-50%,-100%)`;
-  });
+$('panel').addEventListener('pointerdown', e => { pressing = true; if (e.target === $('panel')) ui.close(); });
+addEventListener('pointerup', () => { pressing = false; }); addEventListener('pointercancel', () => { pressing = false; });
+$('panel').addEventListener('input', e => { if ((e.target as HTMLElement).id === 'pname') choice.plan.name = (e.target as HTMLInputElement).value; });
+
+// ---------- Chat ----------
+const say = (from: string, color: string, text: string) => { const el = document.createElement('div'); el.innerHTML = `<b style="color:${esc(color)}">${esc(from)}</b> ${esc(text)}`; $('chatlog').append(el); while ($('chatlog').children.length > 6) $('chatlog').firstChild!.remove(); setTimeout(() => el.remove(), 14000); };
+const endChat = () => { $('chatform').hidden = true; $<HTMLInputElement>('chattext').value = ''; view.canvas.focus(); controls.lock(); };
+$('chatform').addEventListener('submit', e => { e.preventDefault(); const text = $<HTMLInputElement>('chattext').value.trim(); if (text) game.link?.send({ t: 'chat', text }); endChat(); });
+$('chattext').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); endChat(); } });
+
+// ---------- Big moments ----------
+let partyEnd = 0;
+function party(kind: string, title: string, text: string, big = false) {
+  const p = $('party'); p.className = big ? 'big' : ''; p.innerHTML = `<div><strong style="color:var(--amber)">${esc(kind)}</strong><h1>${esc(title)}</h1><p>${esc(text)}</p></div>`;
+  p.hidden = true; void p.offsetWidth; p.hidden = false; clearTimeout(partyEnd); partyEnd = window.setTimeout(() => { p.hidden = true; }, 6500); confetti();
+}
+const bits: { m: THREE.Mesh; v: THREE.Vector3; spin: number; life: number }[] = [], bitGeo = new THREE.PlaneGeometry(0.05, 0.08), bitMats = ['#ff5fae', '#49d9e8', '#ffb13d', '#5fe08f', '#a87bff'].map(color => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+function confetti() { const d = new THREE.Vector3(); view.camera.getWorldDirection(d); for (let i = 0; i < 120; i++) { const m = new THREE.Mesh(bitGeo, bitMats[i % 5]); m.position.copy(view.camera.position).addScaledVector(d, 2.2).add(new THREE.Vector3((Math.random() - 0.5) * 3.4, 0.6 + Math.random(), (Math.random() - 0.5) * 3.4)); view.scene.add(m); bits.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 1.6, (Math.random() - 0.5) * 1.6), spin: Math.random() * 9, life: 3 + Math.random() * 2 }); } }
+
+function event(e: GameEvent) {
+  play(e.sound);
+  if (e.type === 'win') { party('The campaign is complete', 'Gigawatt', e.text, true); return; }
+  if (e.type === 'level') {
+    const w = game.world!, l = LEVELS[w.level - 1];
+    if (e.text.startsWith('Level')) party(`Level ${w.level}`, l.name, l.story); else party('New location', PLACES[w.location].name, 'Everything came along and stands where you left it. Enjoy the space.', true);
+    return;
+  }
+  if (e.text) ui.toast(e.text, e.type);
+}
+const marks: { el: HTMLElement; at: THREE.Vector3; until: number }[] = [];
+function message(m: ToClient) {
+  if (m.t === 'welcome') {
+    const again = !!game.world; game.world = m.world; game.you = m.you; game.players = m.players; game.rev++;
+    if (!again) { const p = me()!; controls.pos.set(p.x, controls.pos.y, p.z); controls.yaw = 0.05; $('start').hidden = true; $('game').hidden = false; view.canvas.focus(); controls.lock(); if (m.world.clock < 2) party('Chapter 1: The garage', LEVELS[0].name, LEVELS[0].story); }
+  } else if (m.t === 'patch') { if (game.world) { applyPatch(game.world, m.p); game.rev++; if (open) draw(); } }
+  else if (m.t === 'players') game.players = m.list;
+  else if (m.t === 'event') event(m.e);
+  else if (m.t === 'refused') { ui.toast(m.text, 'bad'); play('no'); }
+  else if (m.t === 'chat') { say(m.from, m.color, m.text); play('mark'); }
+  else if (m.t === 'mark') { const el = document.createElement('div'); el.className = 'tag mark'; el.style.borderColor = m.color; el.textContent = `${m.from}: ${m.text}`; $('tags').append(el); marks.push({ el, at: new THREE.Vector3(m.x, m.y, m.z), until: performance.now() + 6000 }); play('mark'); }
 }
 
-const timer = new THREE.Timer();
-let frames = 0, since = 0, cash = 4397;
-function frame() {
-  timer.update();
-  const real = timer.getDelta(), dt = Math.min(real, 0.05), t = timer.getElapsed();
-  walk(dt); camera.updateMatrixWorld(); aim(); placeTags();
-  for (const f of animated) f(t, dt);
-  cash += dt * 214 / 60; $('s-cash').textContent = `$${Math.floor(cash).toLocaleString('en-US')}`;
-  composer.render();
-  frames++; since += real;
-  if (since > 1) { $('fps').textContent = `${Math.round(frames / since)} fps`; frames = 0; since = 0; }
+/** A small working garage, seen behind the start screen. */
+function demo() {
+  const w = newWorld('Demo', 3), p: Player = { id: 'demo', name: '', color: '#ffffff', face: 0, x: 0, z: 0, yaw: 0, pitch: 0, coffee: 0 }, go = (c: Command) => apply(w, p, c, () => {});
+  w.level = 7; w.money = 1e6;
+  for (const x of [-1, 0, 1]) go({ c: 'place', kind: 'rack1', x, z: -2.5, r: 0 });
+  go({ c: 'place', kind: 'gen1', x: 3.4, z: -1, r: 3 }); go({ c: 'place', kind: 'cool1', x: 2.5, z: -2.75, r: 0 }); go({ c: 'place', kind: 'net1', x: -4, z: -1.5, r: 1 });
+  for (const [kind, x] of [['hubp', 1.6], ['hubc', 0.4], ['hubn', -1]] as const) go({ c: 'place', kind, x, z: -0.75, r: 0 });
+  const id = (k: string) => w.machines.find(m => m.kind === k)!.id, wire = (a: number, b: number, kind: CableKind) => { go({ c: 'cstart', id: a, kind }); go({ c: 'cplug', id: b }); };
+  wire(id('gen1'), id('hubp'), 'power'); wire(id('cool1'), id('hubc'), 'coolant'); wire(id('net1'), id('hubn'), 'network');
+  w.machines.filter(m => m.slots).forEach((m, i) => { m.slots = ['g3', 'g2', i ? 'g3' : null, i === 1 ? 'g4' : null, 'c2', 'r2', 'd1', 'p3']; m.mode = (['build', 'mine', 'rent'] as const)[i]; wire(id('hubp'), m.id, 'power'); wire(id('hubc'), m.id, 'coolant'); wire(id('hubn'), m.id, 'network'); });
+  tick(w, 0.1, () => {}); return w;
 }
-renderer.setAnimationLoop(frame);
 
-// Used by scripts/shots.mjs to take pictures from fixed places.
-Object.assign(window, { shot: (x: number, z: number, y: number, p: number) => { camera.position.set(x, 1.55, z); yaw = y; pitch = p; }, info: () => renderer.info });
+// ---------- Start screen ----------
+const COLORS = ['#f4672f', '#2f9be8', '#9ad13c', '#e8476f', '#8f6be8', '#f2b01e', '#2bb5a6', '#e9ebe8'];
+const look: Look = { name: '', color: COLORS[1], face: 0, ...(() => { try { return JSON.parse(store.get('g2g-look') ?? '{}'); } catch { return {}; } })() };
+let link: Online | null = null, companies: Company[] | null = null, server = false, note = '', fresh = false, naming = '', code = store.get('g2g-code') ?? '';
+function start() {
+  const s = $('start'), solo = soloSave(), b = (d: string, label: string, cls = '', a = '') => `<button data-s="${d}" data-a="${esc(a)}" class="${cls}">${label}</button>`;
+  const you = `<label for="who">Your name</label><input id="who" maxlength="16" value="${esc(look.name)}" autocomplete="nickname"><label>Your robot</label><div class="colors">${COLORS.map((c, i) => `<button data-s="color" data-a="${c}" class="${c === look.color ? 'on' : ''}" style="background:${c}" aria-label="Color ${i + 1}"></button>`).join('')}</div><div class="pick" style="margin-top:10px">${FACES.map((f, i) => b('face', f, i === look.face ? 'on' : '', String(i))).join('')}</div>`;
+  const list = companies && `<h3>Choose a company</h3>${companies.map(c => `<div class="row"><div><strong>${esc(c.name)}</strong><br><small>Level ${c.level}, ${c.hours} hours${c.players ? `, ${c.players} playing now` : ''}</small></div>${b('join', c.players >= 4 ? 'Full' : 'Play', 'main', c.id)}</div>`).join('') || '<p>There are none yet.</p>'}<label for="cname">Or start a new one</label><div style="display:flex;gap:8px"><input id="cname" maxlength="30" placeholder="Company name" value="${esc(naming)}">${b('create', 'Start')}</div>`;
+  const online = server ? (list || `<label for="code">Invite code</label><input id="code" value="${esc(code)}" autocomplete="off" spellcheck="false"><div class="go">${b('enter', 'Play with friends', 'main')}</div>`) : '';
+  morph(s, `<div class="card"><h1>Garage to Gigawatt</h1><p style="margin-top:8px">Build a data center together, from one rack to a gigawatt.</p>${you}${online}<div class="go">${solo ? b('solo', `Continue solo, level ${solo.level}`, server ? '' : 'main') : ''}${b('fresh', fresh ? 'Really start over? The old solo company is lost' : solo ? 'New solo company' : 'Play solo in this browser', fresh ? 'warn' : solo || server ? '' : 'main')}</div>${note ? `<p class="err" style="margin-top:12px" role="alert">${esc(note)}</p>` : ''}</div>`);
+}
+const keepLook = () => { look.name = look.name.trim() || 'Player'; store.set('g2g-look', JSON.stringify(look)); };
+const handlers: Handlers = { lobby: c => { companies = c; note = ''; store.set('g2g-code', code); start(); }, error: t => { if (game.world) ui.toast(t, 'bad'); else { note = t; if (!companies) { link?.close(); link = null; } start(); } }, message, state: s => { $('lost').hidden = s === 'back'; if (s === 'gone') $('lost').textContent = 'The game server is gone. Reload the page to try again.'; } };
+const starts: Record<string, (a: string) => void> = {
+  color: a => { look.color = a; }, face: a => { look.face = Number(a); },
+  enter: () => { note = 'Connecting...'; link?.close(); link = new Online(code, handlers); },
+  join: a => { keepLook(); game.link = link; link!.join({ id: a }, look); }, create: () => { if (!naming.trim()) { note = 'Give the company a name.'; return; } keepLook(); game.link = link; link!.join({ create: naming }, look); },
+  solo: () => { keepLook(); link?.close(); game.link = playSolo(look, false, message); }, fresh: () => { if (soloSave() && !fresh) { fresh = true; return; } keepLook(); link?.close(); game.link = playSolo(look, true, message); },
+};
+$('start').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-s]'); if (!b) return; wake(); note = ''; starts[b.dataset.s!](b.dataset.a ?? ''); if (!$('start').hidden) start(); });
+$('start').addEventListener('input', e => { const i = e.target as HTMLInputElement; if (i.id === 'who') look.name = i.value; if (i.id === 'code') code = i.value; if (i.id === 'cname') naming = i.value; });
+$('start').addEventListener('keydown', e => { const id = (e.target as HTMLElement).id; if (e.key !== 'Enter') return; if (id === 'code') starts.enter(''); if (id === 'cname') starts.create(''); });
+function leave() { game.link?.close(); location.reload(); }
+
+// ---------- HUD ----------
+const tagEls = new Map<string, HTMLElement>(), v = new THREE.Vector3();
+function pin(el: HTMLElement, x: number, y: number, z: number) { v.set(x, y, z).project(view.camera); const ok = v.z < 1; el.style.display = ok ? '' : 'none'; if (ok) el.style.transform = `translate(${((v.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - v.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-100%)`; }
+function tags() {
+  const w = game.world!, keep = new Set<string>();
+  const put = (id: string, text: string, cls: string, color: string, x: number, y: number, z: number) => { keep.add(id); let el = tagEls.get(id); if (!el) { el = document.createElement('div'); $('tags').append(el); tagEls.set(id, el); } if (el.textContent !== text) el.textContent = text; el.className = `tag ${cls}`; el.style.borderLeft = color ? `4px solid ${color}` : ''; pin(el, x, y, z); };
+  for (const p of game.players) if (p.id !== game.you) { const q = view.where(p); put(p.id, p.name, '', p.color, q.x, 1.62, q.z); }
+  for (const m of w.machines) if (m.fault) put(`f${m.id}`, `${DEF[m.kind].name} is broken`, 'alarm', '', m.x, DEF[m.kind].h + 0.45, m.z);
+  for (const [id, el] of tagEls) if (!keep.has(id)) { el.remove(); tagEls.delete(id); }
+  const now = performance.now(); for (const q of [...marks]) if (now > q.until) { q.el.remove(); marks.splice(marks.indexOf(q), 1); } else pin(q.el, q.at.x, q.at.y + 0.1, q.at.z);
+}
+const html = (id: string, text: string) => { const el = $(id); if (el.dataset.h !== text) { el.dataset.h = text; morph(el, text); } };
+function hud() {
+  const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
+  html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}`);
+  html('stats', `<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
+  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join(''));
+  setHum(w.machines.filter(m => m.s?.on).length);
+}
+function prompt() {
+  const p = controls.prompts(), el = $('prompt'); el.hidden = !p; $('cross').hidden = ui.isOpen(); if (!p) return;
+  html('prompt', `<strong>${esc(p.title)}</strong>${p.info ? `<p>${esc(p.info)}</p>` : ''}<div>${p.keys.map(([k, t]) => `<span><kbd>${esc(k)}</kbd> ${esc(t)}</span>`).join('')}</div>${game.world && controls.aim.machine?.fault ? '<div id="hold" class="bar"><i></i></div>' : ''}`);
+  const bar = document.querySelector<HTMLElement>('#hold i'); if (bar) bar.style.width = `${controls.repair * 100}%`;
+}
+
+const timer = new THREE.Timer(); let frames = 0, since = 0, slow = 0;
+view.renderer.setAnimationLoop(() => {
+  timer.update(); const real = timer.getDelta(), dt = Math.min(real, 0.05), t = timer.getElapsed();
+  if (game.world) {
+    controls.update(dt); tags(); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); }
+    for (const b of [...bits]) { b.life -= dt; b.v.y -= dt * 2.6; b.v.multiplyScalar(1 - dt * 0.9); b.m.position.addScaledVector(b.v, dt); b.m.rotation.set(t * b.spin, t * b.spin * 0.7, 0); if (b.life < 0 || b.m.position.y < 0) { view.scene.remove(b.m); bits.splice(bits.indexOf(b), 1); } }
+  } else { view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
+  view.render(t, dt);
+  frames++; since += real; if (since > 1) { $('fps').textContent = `${Math.round(frames / since)} fps`; frames = 0; since = 0; }
+});
+view.demo = demo(); start(); void hasServer().then(ok => { server = ok; if (ok && !$('start').hidden) start(); });
+
+// Lets the automated checks look at the game and take pictures.
+Object.assign(window, { g2g: { game, controls, view, ui, choice, cmd } });

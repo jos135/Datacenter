@@ -1,44 +1,37 @@
 import * as THREE from 'three';
-import { glow, M, std } from './materials';
-import { box, cyl, decal, mesh, screen, type V3 } from './shapes';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BAYS, DEF, PART } from '../../../shared/catalog.ts';
+import type { Machine } from '../../../shared/types.ts';
+import { led, M, rotor, std } from './materials';
+import { box, cyl, decal, mesh, screen, type Draw, type V3 } from './shapes';
 
-/** Everything that turns or blinks registers here and is updated once a frame. */
-export const animated: ((t: number, dt: number) => void)[] = [];
+type Slot = 'gpu' | 'ram' | 'cpu' | 'disk' | 'psu' | 'empty';
+const D = 0.95, W = 0.72, H = 2.0, SLOT = 0.215;
+const slotArt: Record<string, Slot> = { card: 'gpu', cpu: 'cpu', ram: 'ram', disk: 'disk', psu: 'psu' };
+export const modeColor: Record<string, string> = { build: '#3fd8ff', rent: '#ffb02e', mine: '#a87bff', train: '#42f08a', ai: '#ff5fae', off: '#74818d' };
+const modeGlow: Record<string, THREE.Material> = { build: M.cyan, rent: M.amber, mine: M.violet, train: M.green, ai: M.pink, off: M.off };
 
-export type Accent = 'cyan' | 'amber' | 'violet';
-export type Slot = 'gpu' | 'ram' | 'cpu' | 'disk' | 'psu' | 'empty';
-export interface RackSpec { id: number; name: string; accent: Accent; slots: Slot[]; output: string; watts: string }
-
-const W = 0.72, D = 0.95, H = 2.0, SLOT = 0.215;
-const accentHex: Record<Accent, string> = { cyan: '#3fd8ff', amber: '#ff9d2e', violet: '#a87bff' };
-const bladeGeo = new THREE.BoxGeometry(0.018, 0.062, 0.004);
-const bladeMat = std('#59636e', 0.4, 0.3);
-
+const blades = (() => {
+  const list: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, g = new THREE.BoxGeometry(0.018, 0.062, 0.004); g.rotateZ(a - Math.PI / 2 + 0.35); g.translate(Math.cos(a) * 0.036, Math.sin(a) * 0.036, 0); list.push(g); }
+  const hub = new THREE.CylinderGeometry(0.016, 0.016, 0.014, 12); hub.rotateX(Math.PI / 2); list.push(hub);
+  return mergeGeometries(list)!;
+})();
 function fan(r: number, mat: THREE.Material, speed: number) {
-  const g = new THREE.Group();
-  g.add(mesh(new THREE.TorusGeometry(r, 0.006, 8, 28), mat, [0, 0, 0], false));
-  const rotor = new THREE.Group();
-  const s = r / 0.075;
-  for (let i = 0; i < 7; i++) {
-    const b = mesh(bladeGeo, bladeMat, [0, 0, 0], false);
-    const a = i / 7 * Math.PI * 2;
-    b.position.set(Math.cos(a) * 0.036 * s, Math.sin(a) * 0.036 * s, 0);
-    b.rotation.z = a - Math.PI / 2 + 0.35; b.scale.setScalar(s);
-    rotor.add(b);
-  }
-  const hub = cyl(0.016 * s, 0.014, M.steel, [0, 0, 0], undefined, 14); hub.rotation.x = Math.PI / 2;
-  rotor.add(hub); g.add(rotor);
-  animated.push((_, dt) => { rotor.rotation.z -= dt * speed; });
+  const g = new THREE.Group(), b = mesh(blades, rotor, [0, 0, 0], false);
+  b.scale.setScalar(r / 0.075); b.userData.speed = -speed;
+  g.add(mesh(new THREE.TorusGeometry(r, r * 0.08, 6, 24), mat, [0, 0, 0], false), b);
   return g;
 }
 
-function slotUnit(kind: Slot, light: THREE.Material) {
-  const g = new THREE.Group(), w = W - 0.13, h = SLOT - 0.025;
+const tierPaint = ['#2a313a', '#2a313a', '#26404d', '#3d3157', '#4d3a22', '#d5dbe0'].map(c => std(c, 0.4, 0.4));
+function slotUnit(kind: Slot, light: THREE.Material, level = 0) {
+  const tier = tierPaint[Math.min(5, level)], g = new THREE.Group(), w = W - 0.13, h = SLOT - 0.025;
   if (kind === 'empty') {
     g.add(box(w, 0.012, 0.6, M.steel, [0, -h / 2 + 0.01, -0.3], 0.004));
     return g;
   }
-  g.add(box(w, h, 0.72, kind === 'psu' ? M.black : std('#2a313a', 0.4, 0.5), [0, 0, -0.38], 0.014));
+  g.add(box(w, h, 0.72, kind === 'psu' ? M.black : tier, [0, 0, -0.38], 0.014));
   if (kind === 'gpu') {
     for (let i = -1; i <= 1; i++) { const f = fan(0.075, light, 9); f.position.set(i * 0.18, 0, -0.008); g.add(f); }
   } else if (kind === 'ram') {
@@ -54,10 +47,7 @@ function slotUnit(kind: Slot, light: THREE.Material) {
     for (let y = 0; y < 2; y++) for (let x = 0; x < 4; x++) {
       const px = -0.21 + x * 0.14, py = -0.045 + y * 0.09;
       g.add(box(0.128, 0.078, 0.02, std('#3b444f', 0.35, 0.6), [px, py, -0.018], 0.006));
-      const led = glow('#42f08a', 3);
-      g.add(box(0.012, 0.012, 0.008, led, [px + 0.045, py + 0.02, -0.005], 0.003));
-      const phase = x * 2.3 + y * 5.1;
-      animated.push(t => { led.emissiveIntensity = Math.sin(t * 7 + phase) + Math.sin(t * 11.3 + phase * 2) > -0.4 ? 3 : 0.25; });
+      const l = box(0.012, 0.012, 0.008, led, [px + 0.045, py + 0.02, -0.005], 0.003); l.userData.speed = x * 2.3 + y * 5.1; g.add(l);
     }
   } else {
     for (let i = 0; i < 6; i++) g.add(box(0.26, 0.009, 0.01, M.steel, [-0.13, -0.065 + i * 0.026, -0.018], 0.003));
@@ -67,41 +57,33 @@ function slotUnit(kind: Slot, light: THREE.Material) {
   return g;
 }
 
-export function rack(spec: RackSpec) {
-  const g = new THREE.Group(), light = M[spec.accent];
-  g.name = `Rack ${String(spec.id).padStart(2, '0')}`;
-  g.userData.rack = spec;
-  g.add(box(W, 0.09, D, M.dark, [0, 0.05, 0], 0.02));
-  g.add(box(W, 0.07, D, M.black, [0, H - 0.035, 0], 0.02));
+/** A rack with its parts. The lights show its job, and go out when it stands still. */
+export function rack(m: Machine, number: number, on: boolean) {
+  const g = new THREE.Group(), mode = on ? m.mode ?? 'build' : 'off', light = modeGlow[mode], level = Number(m.kind.at(-1));
+  const shell = level === 1 ? M.black : level === 2 ? std('#31475c', 0.35, 0.6) : std('#dfe4e6', 0.35, 0.2), post = level === 3 ? M.steel : std('#2b323b', 0.35, 0.6);
+  g.add(box(W, 0.09, D, M.dark, [0, 0.05, 0], 0.02), box(W, 0.07, D, shell, [0, H - 0.035, 0], 0.02));
   for (const s of [-1, 1]) {
-    g.add(box(0.03, H - 0.12, D - 0.02, M.black, [s * (W / 2 - 0.015), H / 2, 0], 0.01));
-    g.add(box(0.055, H - 0.14, 0.05, std('#2b323b', 0.35, 0.6), [s * (W / 2 - 0.03), H / 2, D / 2 - 0.02], 0.014));
-    g.add(box(0.01, H - 0.3, 0.008, light, [s * (W / 2 - 0.022), H / 2, D / 2 + 0.007], 0.003));
+    g.add(box(0.03, H - 0.12, D - 0.02, shell, [s * (W / 2 - 0.015), H / 2, 0], 0.01), box(0.055, H - 0.14, 0.05, post, [s * (W / 2 - 0.03), H / 2, D / 2 - 0.02], 0.014), box(0.01, H - 0.3, 0.008, light, [s * (W / 2 - 0.022), H / 2, D / 2 + 0.007], 0.003));
     for (let i = 0; i < 5; i++) g.add(box(0.008, 0.02, D * 0.55, M.dark, [s * (W / 2 + 0.001), 0.5 + i * 0.06, -0.05], 0.003));
-    const n = decal(0.26, 0.3, String(spec.id), accentHex[spec.accent]);
-    n.position.set(s * (W / 2 + 0.004), 1.5, 0.2); n.rotation.y = s * Math.PI / 2; g.add(n);
+    const n = decal(0.26, 0.3, String(number), modeColor[mode]); n.position.set(s * (W / 2 + 0.004), 1.5, 0.2); n.rotation.y = s * Math.PI / 2; g.add(n);
   }
   g.add(box(W - 0.05, H - 0.14, 0.02, M.dark, [0, H / 2, -D / 2 + 0.02], 0.004));
-  spec.slots.forEach((k, i) => {
-    const u = slotUnit(k, light);
-    u.position.set(0, H - 0.2 - i * SLOT, D / 2 - 0.05); g.add(u);
-  });
-  const face = screen(W - 0.08, 0.2, 700, (c, w, h) => {
-    c.fillStyle = '#081421'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#d9e8f3'; c.font = '700 34px "Segoe UI",Arial'; c.fillText(g.name, 16, 42);
-    c.fillStyle = accentHex[spec.accent]; c.font = '700 44px "Segoe UI",Arial'; c.fillText(spec.output, 16, 96);
-    c.fillStyle = '#8ba4b8'; c.font = '600 24px "Segoe UI",Arial'; c.fillText(spec.watts, 250, 94);
-    for (let i = 0; i < 9; i++) { c.fillStyle = i < 7 ? '#42f08a' : '#20384a'; c.fillRect(250 + i * 20, 24, 14, 20); }
-  });
-  face.position.set(0, H + 0.13, D / 2 - 0.05); face.rotation.x = -0.12;
-  g.add(face, box(W - 0.04, 0.24, 0.06, M.black, [0, H + 0.125, D / 2 - 0.088], 0.02));
-  g.children.at(-1)!.rotation.x = -0.12;
-  const l = new THREE.PointLight(accentHex[spec.accent], 0.9, 2.2, 2);
-  l.position.set(0, 1.2, D / 2 + 0.35); g.add(l);
+  m.slots!.forEach((part, i) => { const u = slotUnit(part ? slotArt[BAYS[i]] : 'empty', light, part ? Number(part[1]) - 1 : 0); u.position.set(0, H - 0.2 - i * SLOT, D / 2 - 0.05); g.add(u); });
+  const back = box(W - 0.04, 0.24, 0.06, M.black, [0, H + 0.125, D / 2 - 0.088], 0.02); back.rotation.x = -0.12; g.add(back);
+  for (const [x, c] of [[0.22, M.yellow], [0, M.steel], [-0.22, M.white]] as const) g.add(box(0.07, 0.07, 0.03, c, [x, 0.1, D / 2 - 0.005], 0.01));
   return g;
 }
+export function rackFace() { const s = screen(W - 0.08, 0.2, 560, () => {}); s.position.set(0, H + 0.13, D / 2 - 0.05); s.rotation.x = -0.12; return s; }
+export const drawFace = (m: Machine, number: number, state: string): Draw => (c, w, h) => {
+  const s = m.s, col = modeColor[s?.on ? m.mode ?? 'build' : 'off'], f = (n: number, t = 700) => { c.font = `${t} ${n}px "Segoe UI",Arial`; };
+  c.fillStyle = m.fault ? '#3a0d0b' : '#081421'; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#d9e8f3'; f(25); c.fillText(`Rack ${String(number).padStart(2, '0')}`, 12, 32);
+  c.fillStyle = col; f(36); c.fillText(`${(s?.out ?? 0).toLocaleString('en-US', { maximumFractionDigits: 1 })} cu`, 12, 80);
+  c.fillStyle = m.fault ? '#ff7a6e' : state ? '#ffb13d' : '#8ba4b8'; f(18, 600); c.textAlign = 'right'; c.fillText(state || `${s?.kw ?? 0} kW`, w - 12, 30); c.textAlign = 'left';
+  [s?.p ?? 0, s?.c ?? 0, s?.n ?? 0].forEach((v, i) => { c.fillStyle = '#20384a'; c.fillRect(w - 92, 48 + i * 15, 80, 9); c.fillStyle = ['#ffb13d', '#49d9e8', '#42f08a'][i]; c.fillRect(w - 92, 48 + i * 15, 80 * v, 9); });
+};
 
-export function cooler() {
+function cooler1() {
   const g = new THREE.Group();
   g.add(box(0.8, 1.35, 0.7, M.white, [0, 0.74, 0], 0.06), box(0.72, 0.1, 0.62, M.dark, [0, 0.06, 0]));
   g.add(box(0.82, 0.1, 0.72, M.teal, [0, 1.2, 0], 0.03));
@@ -110,19 +92,19 @@ export function cooler() {
   for (const y of [0.47, 0.97]) g.add(cyl(0.09, 0.05, M.steel, [-0.2, y, 0.37]));
   g.add(box(0.3, 0.34, 0.02, M.dark, [0.19, 0.83, 0.35], 0.02));
   const f = fan(0.13, M.cyan, 7); f.position.set(0.19, 0.83, 0.366); g.add(f);
-  const s = screen(0.28, 0.12, 900, (c, w, h) => { c.fillStyle = '#071722'; c.fillRect(0, 0, w, h); c.fillStyle = '#55e0ee'; c.font = '700 66px "Segoe UI",Arial'; c.fillText('18 °C', 26, 78); });
+  const s = screen(0.28, 0.12, 500, (c, w, h) => { c.fillStyle = '#071722'; c.fillRect(0, 0, w, h); c.fillStyle = '#55e0ee'; c.font = '700 38px "Segoe UI",Arial'; c.fillText('18 °C', 14, 43); });
   s.position.set(0.19, 0.55, 0.353); g.add(s);
   for (const x of [-0.18, 0.18]) g.add(cyl(0.05, 0.1, M.steel, [x, 1.46, 0]), cyl(0.065, 0.03, x < 0 ? M.orange : M.teal, [x, 1.51, 0]));
   return g;
 }
 
-export function generator() {
+function generator1() {
   const g = new THREE.Group();
   g.add(box(1.5, 0.12, 0.85, M.dark, [0, 0.07, 0], 0.02), box(1.44, 0.98, 0.78, M.yellow, [0, 0.62, 0], 0.06));
   g.add(box(1.46, 0.06, 0.8, std('#c98a10', 0.5), [0, 1.0, 0], 0.02));
   for (let i = 0; i < 7; i++) g.add(box(0.5, 0.03, 0.02, M.dark, [-0.36, 0.42 + i * 0.066, 0.392], 0.008));
   g.add(box(0.5, 0.62, 0.025, std('#d99a16', 0.5), [0.36, 0.6, 0.392], 0.02), box(0.03, 0.14, 0.05, M.rubber, [0.55, 0.6, 0.42], 0.01));
-  const s = screen(0.28, 0.14, 800, (c, w, h) => { c.fillStyle = '#1a1206'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffb13d'; c.font = '700 60px "Segoe UI",Arial'; c.fillText('3.1 kW', 16, 76); });
+  const s = screen(0.28, 0.14, 800, (c, w, h) => { c.fillStyle = '#1a1206'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffb13d'; c.font = '700 60px "Segoe UI",Arial'; c.fillText('5 kW', 40, 76); });
   s.position.set(0.32, 0.77, 0.407); g.add(s);
   g.add(cyl(0.035, 0.03, M.green, [0.25, 0.55, 0.41]), cyl(0.035, 0.03, M.red, [0.36, 0.55, 0.41]));
   for (const c of g.children.slice(-2)) c.rotation.x = Math.PI / 2;
@@ -133,11 +115,12 @@ export function generator() {
 }
 
 /** Flat floor boxes that split one line into several. */
-export function hub(kind: 'power' | 'network' | 'coolant') {
+function hub(kind: 'power' | 'network' | 'coolant') {
   const g = new THREE.Group();
-  const mat = kind === 'power' ? M.yellow : kind === 'network' ? M.white : M.teal, led = kind === 'power' ? M.amber : kind === 'network' ? M.green : M.cyan;
-  g.add(box(0.78, 0.13, 0.3, mat, [0, 0.075, 0], 0.03), box(0.6, 0.02, 0.17, M.dark, [0, 0.143, 0], 0.01));
-  for (let i = 0; i < 5; i++) g.add(box(0.05, 0.012, 0.07, led, [-0.2 + i * 0.1, 0.155, 0], 0.005), box(0.075, 0.075, 0.03, M.rubber, [-0.28 + i * 0.14, 0.075, -0.15], 0.012));
+  const mat = kind === 'power' ? M.yellow : kind === 'network' ? M.white : M.teal, light = kind === 'power' ? M.amber : kind === 'network' ? M.green : M.cyan;
+  g.add(box(0.78, 0.13, 0.27, mat, [0, 0.075, 0], 0.03), box(0.6, 0.02, 0.15, M.dark, [0, 0.143, 0], 0.01));
+  for (let i = 0; i < 5; i++) g.add(box(0.05, 0.012, 0.07, light, [-0.2 + i * 0.1, 0.155, 0], 0.005));
+  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) g.add(box(0.075, 0.075, 0.03, M.rubber, [-0.26 + i * 0.26, 0.075, s * 0.135], 0.012));
   return g;
 }
 
@@ -172,36 +155,92 @@ export function shelf() {
   return g;
 }
 
-export function opsScreen(w: number, h: number) {
+
+const sockets = (g: THREE.Group, m: string) => { const d = DEF[m]; for (let i = 0; i < d.ports; i++) g.add(box(0.12, 0.12, 0.04, d.feeds === 'power' ? M.rubber : d.feeds === 'network' ? M.green : M.steel, [(i - (d.ports - 1) / 2) * Math.min(0.32, (d.w - 0.3) / d.ports), 0.2, d.d / 2 - 0.02], 0.015)); return g; };
+const feet = (w: number, d: number) => box(w, 0.12, d, M.dark, [0, 0.07, 0], 0.02);
+const legend = (text: string, at: V3, color = '#17191c', w = 0.7, h = 0.2) => { const t = decal(w, h, text, color); t.position.set(...at); return t; };
+const upFan = (r: number, at: V3, mat: THREE.Material, speed: number) => { const f = fan(r, mat, speed); f.rotation.x = -Math.PI / 2; f.position.set(...at); return f; };
+
+function generator2() {
+  const g = new THREE.Group(); g.add(feet(1.94, 0.94));
+  for (const s of [-1, 1]) { g.add(box(0.88, 1.15, 0.84, M.orange, [s * 0.47, 0.72, 0], 0.06), cyl(0.06, 0.4, M.steel, [s * 0.5, 1.46, -0.2]), box(0.6, 0.42, 0.03, M.dark, [s * 0.47, 0.9, 0.42], 0.02)); const f = fan(0.17, M.amber, 10); f.position.set(s * 0.47, 0.9, 0.445); g.add(f); }
+  g.add(legend('24 kW', [0, 0.52, 0.425], '#ffffff', 0.5, 0.16)); return g;
+}
+function generator3() {
+  const g = new THREE.Group(), grey = std('#7f8b93', 0.45, 0.4); g.add(feet(1.94, 1.34), box(1.5, 1.45, 0.9, grey, [0, 0.86, 0], 0.05));
+  for (let i = 0; i < 11; i++) for (const s of [-1, 1]) g.add(box(0.05, 1.2, 0.16, grey, [-0.65 + i * 0.13, 0.85, s * 0.53], 0.01));
+  for (const x of [-0.45, 0, 0.45]) for (let k = 0; k < 4; k++) g.add(cyl(0.1 - k * 0.012, 0.05, M.copper, [x, 1.64 + k * 0.09, 0]), cyl(0.045, 0.09, M.white, [x, 1.68 + k * 0.09, 0]));
+  g.add(box(0.7, 0.5, 0.05, M.yellow, [0, 1, 0.62], 0.02), legend('120 kW', [0, 1, 0.65], '#17191c', 0.6, 0.2)); return g;
+}
+function generator4() {
+  const g = new THREE.Group(); g.add(cyl(1.27, 0.22, M.dark, [0, 0.11, 0], undefined, 40), cyl(0.95, 1.9, std('#39434e', 0.35, 0.6), [0, 1.15, 0], undefined, 40));
+  const dome = mesh(new THREE.SphereGeometry(0.95, 36, 14, 0, Math.PI * 2, 0, Math.PI / 2), M.white, [0, 2.1, 0]); dome.scale.y = 0.75; g.add(dome);
+  for (const y of [0.55, 1.15, 1.75]) { const t = mesh(new THREE.TorusGeometry(0.965, 0.035, 8, 48), M.cyan, [0, y, 0], false); t.rotation.x = Math.PI / 2; g.add(t); }
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.39; g.add(box(0.14, 2, 0.14, M.yellow, [Math.cos(a) * 1.03, 1.1, Math.sin(a) * 1.03], 0.03)); }
+  g.add(legend('900 kW', [0, 1.45, 0.99], '#ffffff', 0.8, 0.25)); return g;
+}
+function cooler2() {
+  const g = new THREE.Group(); g.add(feet(1.44, 0.84), box(1.42, 1.6, 0.8, M.white, [0, 0.9, 0], 0.06), box(1.44, 0.1, 0.82, M.teal, [0, 1.5, 0], 0.03));
+  for (const x of [-0.35, 0.35]) { g.add(box(0.58, 0.58, 0.03, M.dark, [x, 0.98, 0.4], 0.02)); const f = fan(0.25, M.cyan, 7); f.position.set(x, 0.98, 0.425); g.add(f); }
+  g.add(legend('24 kW', [0, 0.5, 0.405], '#157d85', 0.5, 0.16)); return g;
+}
+function cooler3() {
+  const g = new THREE.Group(); g.add(feet(1.74, 1.74), box(1.72, 1.55, 1.72, std('#2d6f8f', 0.45, 0.2), [0, 0.9, 0], 0.06), cyl(0.8, 0.2, M.white, [0, 1.78, 0], 0.84, 40), cyl(0.74, 0.02, M.dark, [0, 1.885, 0], undefined, 40), upFan(0.7, [0, 1.93, 0], M.cyan, 5));
+  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) g.add(box(1.4, 0.05, 0.03, M.dark, [0, 0.5 + i * 0.11, s * 0.87], 0.01));
+  g.add(legend('120 kW', [0, 1.5, 0.89], '#ffffff', 0.7, 0.16)); return g;
+}
+function cooler4() {
+  const g = new THREE.Group(), pts = [[1.2, 0], [1.02, 0.7], [0.88, 1.5], [0.86, 2.1], [0.98, 2.75], [0.9, 2.75], [0.78, 2.1]].map(([x, y]) => new THREE.Vector2(x, y));
+  const t = mesh(new THREE.LatheGeometry(pts, 44), std('#e4e6e2', 0.8, 0, { side: THREE.DoubleSide }), [0, 0.15, 0]); g.add(cyl(1.27, 0.18, M.dark, [0, 0.09, 0], undefined, 40), t, upFan(0.72, [0, 2.3, 0], M.cyan, 3));
+  const band = mesh(new THREE.TorusGeometry(0.88, 0.05, 8, 44), M.teal, [0, 1.75, 0]); band.rotation.x = Math.PI / 2; g.add(band, legend('900 kW', [0, 1.1, 1.0], '#157d85', 0.8, 0.25)); return g;
+}
+function modem(level: number) {
   const g = new THREE.Group();
-  g.add(box(w + 0.1, h + 0.1, 0.07, M.dark, [0, 0, -0.04], 0.03));
-  const s = screen(w, h, 480, (c, W2, H2) => {
-    const f = (size: number, weight = 700) => { c.font = `${weight} ${size}px "Segoe UI",Arial`; };
-    c.fillStyle = '#071320'; c.fillRect(0, 0, W2, H2);
-    c.fillStyle = '#49d9e8'; c.beginPath(); c.roundRect(44, 40, 46, 46, 10); c.fill();
-    c.fillStyle = '#eaf1f7'; f(44); c.fillText('Mission Board', 110, 79);
-    const cards = [['Income', '+$214 /min', '#5fe08f'], ['Compute', '42 / 60', '#49d9e8'], ['Uptime', '99.2%', '#ffb13d']];
-    cards.forEach(([a, b, col], i) => {
-      const x = 44 + i * (W2 - 88) / 3, cw = (W2 - 88) / 3 - 18;
-      c.fillStyle = '#10253a'; c.beginPath(); c.roundRect(x, 118, cw, 128, 14); c.fill();
-      c.fillStyle = '#8ba4b8'; f(27, 600); c.fillText(a, x + 22, 164);
-      c.fillStyle = col; f(44); c.fillText(b, x + 22, 218);
-    });
-    const rows: [string, string, number, string][] = [['Pocket Farm', 'Game', 0.46, '#a87bff'], ['Shiftly', 'SaaS', 0.82, '#49d9e8'], ['Snack Radar', 'App', 0.2, '#ffb13d']];
-    rows.forEach(([n, k, v, col], i) => {
-      const y = 282 + i * 92;
-      c.fillStyle = '#10253a'; c.beginPath(); c.roundRect(44, y, W2 - 106, 76, 12); c.fill();
-      c.fillStyle = col; c.beginPath(); c.roundRect(62, y + 18, 40, 40, 9); c.fill();
-      c.fillStyle = '#eaf1f7'; f(32); c.fillText(n, 124, y + 49);
-      c.fillStyle = '#8ba4b8'; f(25, 600); c.fillText(k, 345, y + 48);
-      c.fillStyle = '#20384a'; c.beginPath(); c.roundRect(450, y + 31, W2 - 620, 14, 7); c.fill();
-      c.fillStyle = col; c.beginPath(); c.roundRect(450, y + 31, (W2 - 620) * v, 14, 7); c.fill();
-      c.fillStyle = '#eaf1f7'; f(27); c.fillText(`${Math.round(v * 100)}%`, W2 - 146, y + 48);
-    });
-  }, 0.95);
-  g.add(s);
+  if (level === 1) {
+    g.add(feet(0.42, 0.32), box(0.05, 0.8, 0.05, M.steel, [0, 0.45, 0]), box(0.46, 0.34, 0.2, M.white, [0, 0.98, 0], 0.05), box(0.34, 0.03, 0.02, M.dark, [0, 0.9, 0.1]));
+    for (let i = 0; i < 4; i++) { const l = box(0.03, 0.03, 0.02, led, [-0.12 + i * 0.08, 1.0, 0.105]); l.userData.speed = i * 3; g.add(l); }
+    for (const s of [-1, 1]) { const a = cyl(0.012, 0.34, M.rubber, [s * 0.17, 1.28, -0.05]); a.rotation.z = -s * 0.25; g.add(a); }
+    return g;
+  }
+  const d = DEF[`net${level}`], w = d.w - 0.04, dp = d.d - 0.04, h = level === 2 ? 1.6 : 1.9; g.add(box(w, h, dp, level === 2 ? std('#3d5a4d', 0.5, 0.2) : std('#2c3440', 0.4, 0.5), [0, h / 2 + 0.03, 0], 0.03), box(w - 0.12, h - 0.55, 0.02, M.dark, [0, h / 2 + 0.2, dp / 2], 0.01));
+  for (let y = 0; y < (level === 2 ? 6 : 9); y++) for (let x = 0; x < 6; x++) { const l = box(0.03, 0.02, 0.02, led, [(x - 2.5) * (w - 0.24) / 6, 0.62 + y * 0.14, dp / 2 + 0.012]); l.userData.speed = x * 2.3 + y * 5.1; g.add(l); }
+  if (level === 3) { const dish = mesh(new THREE.SphereGeometry(0.3, 24, 10, 0, Math.PI * 2, 0, 0.9), std('#eef0ec', 0.5, 0, { side: THREE.DoubleSide }), [0, 2.28, 0]); dish.rotation.x = 2.3; g.add(dish, cyl(0.03, 0.25, M.steel, [0, 2.02, -0.05])); }
   return g;
 }
+function coffeeMachine() {
+  const g = new THREE.Group(); g.add(box(0.56, 0.8, 0.46, M.oak, [0, 0.42, 0], 0.02), box(0.42, 0.5, 0.36, std('#b63a3a', 0.35, 0.2), [0, 1.08, -0.02], 0.05), box(0.32, 0.2, 0.05, M.dark, [0, 1.0, 0.17], 0.02), cyl(0.04, 0.08, M.white, [0, 0.87, 0.19]), box(0.2, 0.06, 0.02, M.amber, [0, 1.22, 0.165]));
+  return g;
+}
+function desk() {
+  const g = new THREE.Group(); g.add(box(1.36, 0.05, 0.62, M.oak, [0, 0.72, 0.06], 0.015));
+  for (const x of [-0.62, 0.62]) g.add(box(0.05, 0.7, 0.55, M.teal, [x, 0.36, 0.06]));
+  g.add(box(0.6, 0.36, 0.03, M.black, [0, 1.02, 0.2], 0.015), box(0.54, 0.3, 0.012, M.cyan, [0, 1.02, 0.18]), cyl(0.02, 0.12, M.steel, [0, 0.79, 0.22]), box(0.42, 0.02, 0.14, M.white, [0, 0.755, -0.05]), cyl(0.04, 0.09, M.orange, [0.45, 0.79, 0.05]));
+  g.add(cyl(0.05, 0.1, std('#9c5a3c', 0.8), [-0.5, 0.8, 0.15]), mesh(new THREE.SphereGeometry(0.075, 12, 10), std('#4f9a4f', 0.8), [-0.5, 0.9, 0.15]));
+  return g;
+}
+function dock() { const g = new THREE.Group(); g.add(box(0.94, 0.12, 0.94, M.dark, [0, 0.07, 0], 0.03), box(0.8, 0.02, 0.8, M.yellow, [0, 0.135, 0]), box(0.62, 0.024, 0.62, M.black, [0, 0.137, 0]), legend('D', [0, 0.155, 0], '#ffffff', 0.4, 0.4)); g.children.at(-1)!.rotation.x = -Math.PI / 2; return g; }
+/** The last machine of the campaign grows with every stage. */
+function core(stage: number) {
+  const g = new THREE.Group(); g.add(cyl(2.45, 0.3, M.dark, [0, 0.15, 0], undefined, 56), cyl(2.2, 0.1, M.yellow, [0, 0.33, 0], undefined, 56), cyl(2.05, 0.12, M.dark, [0, 0.34, 0], undefined, 56));
+  if (stage >= 1) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, p = box(0.3, 2.6, 0.42, M.steel, [Math.cos(a) * 2, 1.6, Math.sin(a) * 2], 0.05); p.rotation.y = -a; g.add(p); }
+  if (stage >= 2) for (const y of [1, 2, 3]) { const t = mesh(new THREE.TorusGeometry(1.75, 0.16, 12, 64), M.copper, [0, y, 0]); t.rotation.x = Math.PI / 2; g.add(t); }
+  if (stage >= 3) g.add(cyl(1.15, 3, std('#8fdcff', 0.1, 0, { transparent: true, opacity: 0.28 }), [0, 1.9, 0], undefined, 48), cyl(1.3, 0.25, M.black, [0, 3.45, 0], undefined, 48));
+  if (stage >= 4) g.add(mesh(new THREE.SphereGeometry(0.8, 40, 28), M.lamp, [0, 2, 0], false), cyl(0.3, 3, M.cyan, [0, 1.9, 0]));
+  return g;
+}
+
+/** The parts of a machine that do not depend on who looks at it. */
+export function buildMachine(m: Machine, number = 1, on = false, stage = 0): THREE.Group {
+  const n = Number(m.kind.at(-1));
+  if (m.slots) return rack(m, number, on);
+  if (m.kind.startsWith('gen')) return sockets([generator1, generator2, generator3, generator4][n - 1](), m.kind);
+  if (m.kind.startsWith('cool')) return sockets([cooler1, cooler2, cooler3, cooler4][n - 1](), m.kind);
+  if (m.kind.startsWith('net')) return sockets(modem(n), m.kind);
+  if (m.kind.startsWith('hub')) return hub(m.kind === 'hubp' ? 'power' : m.kind === 'hubc' ? 'coolant' : 'network');
+  return m.kind === 'coffee' ? coffeeMachine() : m.kind === 'desk' ? desk() : m.kind === 'dock' ? dock() : core(stage);
+}
+/** Everything about a machine that changes its shape or colours. */
+export const looksLike = (m: Machine, number: number, on: boolean, stage: number) => m.slots ? [m.kind, number, on && m.mode, ...m.slots.map(s => (s ? PART[s].id : '-'))].join() : m.kind === 'core' ? `core${stage}` : m.kind;
 
 export function pendant(at: V3) {
   const g = new THREE.Group(); g.position.set(...at);

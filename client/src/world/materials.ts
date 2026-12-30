@@ -21,11 +21,37 @@ export function rng(seed: number) {
   };
 }
 
-export const std = (color: THREE.ColorRepresentation, roughness = 0.6, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
-  new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+const memo = new Map<string, THREE.MeshStandardMaterial>();
+/** Plain materials are shared, so that machines can be merged and drawn quickly. */
+export function std(color: string, roughness = 0.6, metalness = 0, extra?: THREE.MeshStandardMaterialParameters) {
+  if (extra) return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+  const key = `${color}|${roughness}|${metalness}`;
+  let m = memo.get(key); if (!m) memo.set(key, m = new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+  return m;
+}
+export function glow(color: string, intensity = 2.5) {
+  const key = `glow${color}|${intensity}`;
+  let m = memo.get(key); if (!m) memo.set(key, m = new THREE.MeshStandardMaterial({ color: '#05080a', emissive: color, emissiveIntensity: intensity, roughness: 0.4 }));
+  return m;
+}
 
-export const glow = (color: THREE.ColorRepresentation, intensity = 2.5) =>
-  new THREE.MeshStandardMaterial({ color: '#05080a', emissive: color, emissiveIntensity: intensity, roughness: 0.4 });
+/** Seconds since the start, read by the shaders that turn fans and blink lights. */
+export const time = { value: 0 };
+/** Fan blades turn on the graphics card. Every blade carries its own centre, axis and speed. */
+export const rotor = new THREE.MeshStandardMaterial({ color: '#66717d', roughness: 0.4, metalness: 0.3 });
+rotor.onBeforeCompile = sh => {
+  sh.uniforms.uTime = time;
+  sh.vertexShader = `uniform float uTime;\nattribute vec4 spin;\nattribute vec3 axis;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+    { vec3 q = transformed - spin.xyz; float a = uTime * spin.w, c = cos(a), s = sin(a);
+      transformed = spin.xyz + q * c + cross(axis, q) * s + axis * dot(axis, q) * (1.0 - c); }`);
+};
+export const led = new THREE.MeshStandardMaterial({ color: '#04140a', emissive: '#42f08a', emissiveIntensity: 3 });
+led.onBeforeCompile = sh => {
+  sh.uniforms.uTime = time;
+  sh.vertexShader = `attribute vec4 spin;\nvarying float vBlink;\nuniform float uTime;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+    vBlink = sin(uTime * 7.0 + spin.w) + sin(uTime * 11.3 + spin.w * 2.0) > -0.4 ? 1.0 : 0.08;`);
+  sh.fragmentShader = `varying float vBlink;\n${sh.fragmentShader}`.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vBlink;');
+};
 
 function bricks(bump: boolean) {
   const r = rng(7), W = 1024, H = 1024, rows = 16, cols = 8;
@@ -116,5 +142,16 @@ export const M = {
   oak: std('#ffffff', 0.62, 0, { map: oak }),
   beam: std('#ffffff', 0.8, 0, { map: beam }),
   cyan: glow('#1fc4ff', 2.6), amber: glow('#ff8a14', 2.6), green: glow('#42f08a', 3), red: glow('#ff4538', 3), violet: glow('#8448ff', 3.4),
-  lamp: glow('#ffd9a0', 6),
+  pink: glow('#ff5fae', 2.6), off: std('#2c343d', 0.5), lamp: glow('#ffd9a0', 6),
 };
+
+function tiles() {
+  return canvasTexture(512, 512, g => {
+    g.fillStyle = '#4a505a'; g.fillRect(0, 0, 512, 512);
+    const r = rng(11);
+    for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '255,255,255' : '0,0,0'},${r() * 0.06})`; g.fillRect(r() * 512, r() * 512, 2, 2); }
+    g.strokeStyle = '#2f343c'; g.lineWidth = 6;
+    for (const a of [0, 256, 512]) { g.beginPath(); g.moveTo(a, 0); g.lineTo(a, 512); g.moveTo(0, a); g.lineTo(512, a); g.stroke(); }
+  });
+}
+export const tileMat = (w: number, d: number) => std('#ffffff', 0.42, 0.05, { map: tile(tiles(), w / 2, d / 2) });

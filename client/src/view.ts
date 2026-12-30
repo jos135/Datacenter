@@ -1,0 +1,198 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { N8AOPass } from 'n8ao';
+import { DEF, FAULTS, GENRE, KINDS, PLACES, portPos, size } from '../../shared/catalog.ts';
+import { LEVELS } from '../../shared/campaign.ts';
+import { route } from '../../shared/commands.ts';
+import { rackSpec } from '../../shared/sim.ts';
+import type { Cable, Machine, Player, Vec2, World } from '../../shared/types.ts';
+import { big, cash, game, held } from './game';
+import { store } from './net';
+import { bot, drone, type Bot } from './world/bot';
+import { buildMachine, drawFace, looksLike, modeColor, rackFace } from './world/machines';
+import { glow, time } from './world/materials';
+import { buildPlace, type Room } from './world/places';
+import { bake, cable, fromChunks, mesh, type Chunk, type Screen, type V3 } from './world/shapes';
+
+interface Shown { root: THREE.Group; look: string; face?: Screen; said?: string; alarm: THREE.Mesh; person?: Bot; who?: string }
+interface Walker { root: THREE.Object3D; bot?: Bot; x: number; z: number; yaw: number; target: { x: number; z: number; yaw: number; pitch: number }; key: string; moving: number }
+const STAFF_COLOR: Record<string, string> = { technician: '#f2b01e', developer: '#8f6be8', marketer: '#e85c8a' };
+export const EYE = 1.55;
+
+export class View {
+  canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(68, 1, 0.05, 90);
+  high = store.get('g2g-quality') !== 'low';
+  private composer: EffectComposer; private ao: N8AOPass; private bloom: UnrealBloomPass;
+  private room: Room | null = null; private place = -1; private boardAt = -9;
+  private machines = new Map<number, Shown>(); private cables = new Map<number, { root: THREE.Group; key: string }>(); private walkers = new Map<string, Walker>();
+  private chunks = new Map<string, Chunk[]>(); private ghost: { root: THREE.Group; kind: string } | null = null;
+  private lights: THREE.PointLight[] = []; private frame = 0; private shownWorld: World | null = null; private rev = -1;
+  numbers = new Map<number, number>();
+  tint = { ok: new THREE.MeshBasicMaterial({ color: '#45f0a0', transparent: true, opacity: 0.4, depthWrite: false }), no: new THREE.MeshBasicMaterial({ color: '#ff5a4a', transparent: true, opacity: 0.4, depthWrite: false }) };
+  private outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95;
+    this.scene.background = new THREE.Color('#0b0f14');
+    this.scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.32;
+    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight('#fff', 0, 2.4, 2); this.lights.push(l); this.scene.add(l); }
+    this.outline.visible = false; this.scene.add(this.outline);
+    this.composer = new EffectComposer(r);
+    this.ao = new N8AOPass(this.scene, this.camera, 1, 1); Object.assign(this.ao.configuration, { aoRadius: 0.45, distanceFalloff: 0.6, intensity: 3.2, gammaCorrection: false });
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.45, 1.25);
+    this.composer.addPass(this.ao); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass()); this.composer.addPass(new SMAAPass());
+    addEventListener('resize', () => this.resize()); this.quality(this.high);
+  }
+  quality(high: boolean) { this.high = high; store.set('g2g-quality', high ? 'high' : 'low'); this.resize(); }
+  private resize() {
+    const ratio = Math.min(devicePixelRatio, this.high ? 1.5 : 1) * (Number(store.get('g2g-scale')) || 1);
+    this.renderer.setPixelRatio(ratio); this.composer.setPixelRatio(ratio);
+    this.renderer.setSize(innerWidth, innerHeight, false); this.composer.setSize(innerWidth, innerHeight);
+    this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
+  }
+  get boardBox() { return this.room?.boardBox; }
+
+  private art(m: Machine, look: string, n: number, on: boolean, stage: number) {
+    let c = this.chunks.get(look);
+    if (!c) {
+      if (this.chunks.size > 250) this.chunks.clear();
+      this.chunks.set(look, c = bake(buildMachine(m, n, on, stage)));
+    }
+    return c;
+  }
+  static state(m: Machine) {
+    if (m.fault) return FAULTS[m.fault.type].name;
+    const miss = rackSpec(m).missing, s = m.s;
+    return miss ? `Needs ${miss.replace(/^an? /, '')}` : !s ? '' : !s.p ? 'No power' : !s.c ? 'No cooling' : !s.n ? 'No network' : s.p < 1 ? 'Low power' : s.c < 1 ? 'Too hot' : s.n < 1 ? 'Slow network' : '';
+  }
+
+  /** Brings the 3D world in line with what the server says. */
+  private sync(w: World) {
+    if (w.location !== this.place) {
+      if (this.room) { this.scene.remove(this.room.root); this.room.root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); if (o instanceof THREE.Light) o.dispose(); }); }
+      this.room = buildPlace(w.location); this.scene.add(this.room.root); this.place = w.location; this.boardAt = -9;
+    }
+    const seen = new Set<number>(); let n = 0; this.numbers.clear();
+    for (const m of w.machines) {
+      seen.add(m.id);
+      const num = m.slots ? ++n : 0, on = !!m.s?.on, stage = w.core.stage, look = looksLike(m, num, on, stage); this.numbers.set(m.id, num);
+      let s = this.machines.get(m.id);
+      if (!s || s.look !== look) {
+        if (s) this.scene.remove(s.root);
+        const root = fromChunks(this.art(m, look, num, on, stage)), d = DEF[m.kind];
+        const alarm = mesh(new THREE.SphereGeometry(0.09, 16, 12), glow('#ff4538', 4), [0, d.h + 0.28, 0], false); alarm.visible = false; root.add(alarm);
+        s = { root, look, alarm, face: s?.face, said: s?.said };
+        if (m.slots) { s.face ??= rackFace(); root.add(s.face); }
+        this.machines.set(m.id, s); this.scene.add(root);
+      }
+      s.root.position.set(m.x, 0, m.z); s.root.rotation.y = m.r * Math.PI / 2; s.alarm.visible = !!m.fault;
+      if (s.face) { const state = View.state(m), said = [num, state, m.mode, m.s && [m.s.out, m.s.kw, m.s.p, m.s.c, m.s.n]].join(); if (s.said !== said) { s.said = said; s.face.redraw(drawFace(m, num, state)); } }
+      const who = m.worker && m.worker.role !== 'drone' && m.worker.role !== 'technician' ? m.worker.role + m.worker.name : undefined;
+      if (s.who !== who) { if (s.person) s.root.remove(s.person.root); s.person = undefined; s.who = who; }
+      if (who && !s.person) { s.person = bot(STAFF_COLOR[m.worker!.role], 1); s.person.root.position.set(0, 0, -0.38); s.root.add(s.person.root); }
+    }
+    for (const [id, s] of this.machines) if (!seen.has(id)) { this.scene.remove(s.root); this.machines.delete(id); }
+    const have = new Set<number>();
+    for (const c of w.cables) { have.add(c.id); if (c.holder === null || c.b !== null) this.lay(w, c); }
+    for (const [id, c] of this.cables) if (!have.has(id)) this.unlay(id, c);
+  }
+  private unlay(id: number, c: { root: THREE.Group }) { this.scene.remove(c.root); c.root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); this.cables.delete(id); }
+  /** Draws one cable. A held cable follows the hand of the player who holds it. */
+  private lay(w: World, c: Cable, hand?: V3, plug?: Machine) {
+    const a = w.machines.find(m => m.id === c.a), b = c.b === null ? undefined : w.machines.find(m => m.id === c.b); if (!a) return;
+    const key = [a.x, a.z, a.r, b && [b.x, b.z, b.r], c.pts.join(';'), c.pb, hand?.map(v => v.toFixed(2)), plug?.id].join('|'), old = this.cables.get(c.id);
+    if (old?.key === key) return;
+    if (old) this.unlay(c.id, old);
+    const y = { power: 0.024, coolant: 0.036, network: 0.014 }[c.kind], off = (c.id % 5 - 2) * (c.kind === 'network' ? 0.03 : 0.045), from = portPos(a, c.kind, c.pa);
+    const lift = (id: number) => (id % 3) * 0.004, floor = route(w, c, hand && [hand[0], hand[2]]);
+    const pts: V3[] = [[from.x, from.y, from.z], ...floor.map((q, i): V3 => { const inner = i > 0 && i < floor.length - 1; return [q[0] + (inner ? off : 0), y + lift(c.id), q[1] + (inner ? off : 0)]; })];
+    // Keep runs straight after shifting the corners sideways.
+    for (let i = 1; i < pts.length - 1; i++) { const p = pts[i], q = pts[i + 1], f = floor[i - 1], g = floor[i]; if (!f || !g) continue; if (i === 1 && f[0] === g[0]) q[0] = p[0]; else if (i === 1) q[2] = p[2]; }
+    if (b) { const l = pts.at(-1)!, k = pts.at(-2)!, f = floor.at(-1)!, g = floor.at(-2)!; if (floor.length > 2) { if (f[0] === g[0]) k[0] = l[0]; else if (f[1] === g[1]) k[2] = l[2]; } const to = portPos(b, c.kind, c.pb); pts.push([to.x, to.y, to.z]); }
+    if (hand) pts.push([hand[0], hand[1], hand[2]]);
+    const root = cable(c.kind, pts); this.scene.add(root); this.cables.set(c.id, { root, key });
+  }
+
+  /** The end of a loose cable, so that a friend can pick it up. */
+  static looseEnd(c: Cable): Vec2 | null { return c.b === null && !c.holder ? c.pts.at(-1) ?? null : null; }
+
+  showGhost(kind: string | null, x = 0, z = 0, r = 0, ok = true) {
+    if (this.ghost && this.ghost.kind !== kind) { this.scene.remove(this.ghost.root); this.ghost = null; }
+    if (!kind) return;
+    if (!this.ghost) { const m = { id: 0, kind, x: 0, z: 0, r: 0, ...(DEF[kind].role === 'rack' && { slots: Array(8).fill(null) }) } as Machine; const root = fromChunks(this.art(m, `ghost-${kind}`, 0, false, 0), this.tint.ok); this.scene.add(root); this.ghost = { root, kind }; }
+    this.ghost.root.position.set(x, 0, z); this.ghost.root.rotation.y = r * Math.PI / 2;
+    const mat = ok ? this.tint.ok : this.tint.no; this.ghost.root.traverse(o => { if (o instanceof THREE.Mesh) o.material = mat; });
+  }
+  highlight(m: Machine | null) {
+    this.outline.visible = !!m; if (!m) return;
+    const d = DEF[m.kind], [sx, sz] = size(d, m.r); this.outline.scale.set(sx + 0.04, d.h + 0.03, sz + 0.04); this.outline.position.set(m.x, d.h / 2, m.z);
+  }
+
+  private people(w: World, t: number, dt: number) {
+    const keep = new Set<string>();
+    const step = (id: string, key: string, make: () => { root: THREE.Object3D; bot?: Bot }, to: Walker['target'], y: number, working = false) => {
+      keep.add(id); let q = this.walkers.get(id);
+      if (!q || q.key !== key) { if (q) this.scene.remove(q.root); const n = make(); q = { ...n, x: to.x, z: to.z, yaw: to.yaw, target: to, key, moving: 0 }; this.walkers.set(id, q); this.scene.add(n.root); }
+      const k = 1 - Math.exp(-dt * 12), dx = to.x - q.x, dz = to.z - q.z; q.x += dx * k; q.z += dz * k;
+      q.moving = Math.hypot(dx, dz) > 0.03 ? 0.2 : q.moving - dt;
+      q.yaw += Math.atan2(Math.sin(to.yaw - q.yaw), Math.cos(to.yaw - q.yaw)) * k;
+      q.root.position.set(q.x, y, q.z); q.root.rotation.y = q.yaw; q.bot?.animate(t, q.moving > 0, working, to.pitch); q.target = to; return q;
+    };
+    for (const p of game.players) if (p.id !== game.you) { const holds = w.cables.some(c => c.holder === p.id); step(p.id, p.color + p.face, () => { const b = bot(p.color, p.face); return { root: b.root, bot: b }; }, { x: p.x, z: p.z, yaw: p.yaw + Math.PI, pitch: p.pitch }, 0, holds); }
+    for (const h of w.helpers) {
+      const home = w.machines.find(m => m.id === h.id), job = w.machines.find(m => m.id === h.job); if (!home?.worker) continue;
+      const fly = home.worker.role === 'drone', id = `h${h.id}`, old = this.walkers.get(id), at = job ?? home, dx = at.x - h.x, dz = at.z - h.z, far = Math.hypot(h.x - (old?.x ?? h.x), h.z - (old?.z ?? h.z)) > 0.15;
+      step(id, home.worker.role, () => { if (fly) return { root: drone() }; const b = bot(STAFF_COLOR.technician, 0, true); return { root: b.root, bot: b }; }, { x: fly && !job ? home.x : h.x, z: fly && !job ? home.z : h.z, yaw: far ? Math.atan2(h.x - old!.x, h.z - old!.z) : Math.atan2(dx, dz), pitch: 0 }, fly ? (job || far ? 1.9 + Math.sin(t * 3) * 0.06 : 0.35) : 0, !!job && !far && h.wait > 0);
+    }
+    for (const [id, q] of this.walkers) if (!keep.has(id)) { this.scene.remove(q.root); this.walkers.delete(id); }
+    for (const s of this.machines.values()) s.person?.animate(t, false, true);
+  }
+  where(p: Player) { return this.walkers.get(p.id) ?? p; }
+
+  private drawBoard(w: World) {
+    const l = LEVELS[w.level - 1];
+    this.room!.board.redraw((c, W, H) => {
+      const f = (n: number, t = 700) => { c.font = `${t} ${n}px "Segoe UI",Arial`; }, card = (x: number, y: number, ww: number, h: number) => { c.fillStyle = '#10253a'; c.beginPath(); c.roundRect(x, y, ww, h, 12); c.fill(); };
+      c.fillStyle = '#071320'; c.fillRect(0, 0, W, H); c.fillStyle = '#49d9e8'; c.beginPath(); c.roundRect(40, 34, 44, 44, 10); c.fill();
+      c.fillStyle = '#eaf1f7'; f(38); c.fillText('Mission Board', 102, 71); c.fillStyle = '#8ba4b8'; f(24, 600); c.textAlign = 'right'; c.fillText(`Level ${w.level}: ${l.name}`, W - 40, 68); c.textAlign = 'left';
+      const cw = (W - 80 - 32) / 3;
+      [['Income a minute', `+${cash(w.income)}`, '#5fe08f'], ['Compute', `${big(w.compute)} cu`, '#49d9e8'], ['Bank', cash(w.money), '#ffb13d']].forEach(([a, b, col], i) => { const x = 40 + i * (cw + 16); card(x, 104, cw, 112); c.fillStyle = '#8ba4b8'; f(23, 600); c.fillText(a, x + 20, 142); c.fillStyle = col; f(42); c.fillText(b, x + 20, 194, cw - 40); });
+      const col = { app: '#ffb13d', game: '#a87bff', saas: '#49d9e8' };
+      const rows = w.projects.slice(0, 4).map(p => ({ name: p.name, tag: p.type === 'core' ? 'Core' : p.type === 'update' ? 'Update' : `${KINDS[p.kind].name}, ${GENRE[p.genre].name.toLowerCase()}`, v: p.done / p.work, col: p.type === 'core' ? '#ff5fae' : col[p.kind], right: `${Math.floor(p.done / p.work * 100)}%` }));
+      if (rows.length < 4) for (const p of [...w.products].sort((a, b) => b.income - a.income).slice(0, 4 - rows.length)) rows.push({ name: p.name, tag: `Live, score ${p.score}`, v: 0, col: col[p.kind], right: `+${cash(p.income)}` });
+      rows.forEach((r, i) => { const y = 238 + i * 84; card(40, y, W - 80, 70); c.fillStyle = r.col; c.beginPath(); c.roundRect(58, y + 17, 36, 36, 8); c.fill(); c.fillStyle = '#eaf1f7'; f(28); c.fillText(r.name, 114, y + 45, 300); c.fillStyle = '#8ba4b8'; f(21, 600); c.fillText(r.tag, 430, y + 44, 230); if (r.v) { c.fillStyle = '#20384a'; c.fillRect(680, y + 29, W - 880, 12); c.fillStyle = r.col; c.fillRect(680, y + 29, (W - 880) * r.v, 12); } c.fillStyle = '#eaf1f7'; f(26); c.textAlign = 'right'; c.fillText(r.right, W - 62, y + 45); c.textAlign = 'left'; });
+      if (!rows.length) { c.fillStyle = '#8ba4b8'; f(28, 600); c.fillText('Nothing in development. Press Tab to plan a product.', 48, 290); }
+    });
+  }
+
+  /** Where the hand of the player is, so that a held cable can hang from it. */
+  /** Shown behind the start screen. */
+  demo: World | null = null;
+  handAt: V3 | null = null; handPlug: Machine | null = null;
+  render(t: number, dt: number) {
+    const w = game.world ?? this.demo; time.value = t; this.frame++;
+    if (w) {
+      if (this.rev !== game.rev || this.shownWorld !== w || w.location !== this.place) { this.rev = game.rev; if (this.shownWorld !== w) this.boardAt = -9; this.shownWorld = w; this.sync(w); }
+      const mine = held(); if (mine && this.handAt) this.lay(w, mine, this.handAt, this.handPlug ?? undefined);
+      for (const c of w.cables) if (c.holder && c.holder !== game.you) { const p = game.players.find(q => q.id === c.holder); if (p) { const q = this.where(p); this.lay(w, c, [q.x - Math.sin(p.yaw) * 0.45, 0.45, q.z - Math.cos(p.yaw) * 0.45]); } }
+      this.people(w, t, dt);
+      if (t - this.boardAt > 1) { this.boardAt = t; this.drawBoard(w); }
+      for (const s of this.machines.values()) if (s.alarm.visible) s.alarm.scale.setScalar(0.8 + Math.abs(Math.sin(t * 5)) * 0.6);
+      if (this.frame % 10 === 1) {
+        const near = w.machines.filter(m => m.slots && m.s?.on).map(m => ({ m, d: Math.hypot(m.x - this.camera.position.x, m.z - this.camera.position.z) })).sort((a, b) => a.d - b.d);
+        this.lights.forEach((l, i) => { const n = near[i]; l.intensity = n && n.d < 9 ? 0.9 : 0; if (n) { const a = n.m.r * Math.PI / 2; l.position.set(n.m.x + Math.sin(a) * 0.82, 1.2, n.m.z + Math.cos(a) * 0.82); l.color.set(modeColor[n.m.mode ?? 'build']); } });
+      }
+    }
+    this.renderer.shadowMap.needsUpdate = this.frame % (this.high ? 2 : 6) === 1;
+    // Low quality skips the extra passes, for computers without a real graphics card.
+    if (this.high) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
+  }
+  size() { return PLACES[Math.max(0, this.place)]; }
+}
