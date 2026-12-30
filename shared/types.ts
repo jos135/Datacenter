@@ -13,7 +13,7 @@ export interface Machine {
   fault?: Fault; heat?: number; s?: Status;
 }
 export interface Cable { id: number; kind: CableKind; a: number; pa: number; b: number | null; pb: number; pts: Vec2[]; holder: string | null; from?: string }
-export interface Plan { kind: Kind; genre: string; audience: number; price: number; scope: number; mix: [number, number, number]; name: string }
+export interface Plan { kind: Kind; genre: string; audience: number; price: number; scope: number; mix: [number, number, number]; name: string; logo?: number }
 export interface Project extends Plan { id: number; work: number; done: number; type: 'new' | 'update' | 'core'; target?: number; hot: boolean }
 export interface Product extends Plan { id: number; score: number; review: string; peak: number; age: number; version: number; income: number; viral?: number; copy?: { by: number; left: number } }
 /** A job from a big customer. `on` is true once the team accepted it. */
@@ -36,6 +36,7 @@ export interface World {
   core: { stage: number }; nextFault: number;
   crates: Crate[]; crisis: Crisis | null; nextCrisis: number; spirit: number; fiveIn: number; crew: CrewStat[];
   rivals: { income: number; beaten: boolean }[]; deals: Deal[]; dealsDone: number; heat: { wait: number; left: number } | null; nextSurprise: number; news: { at: number; text: string }[];
+  research: { points: number; done: string[] }; perks: string[];
 }
 export interface Player { id: string; name: string; color: string; face: number; x: number; z: number; yaw: number; pitch: number; coffee: number }
 export type GameEvent = { type: 'toast' | 'good' | 'bad' | 'level' | 'win' | 'crisis' | 'five'; text: string; sound?: string; to?: string };
@@ -58,4 +59,4 @@ export type Command =
   | { c: 'expand' } | { c: 'sellCoins' } | { c: 'openAi' } | { c: 'core' }
   | { c: 'coffee'; id: number } | { c: 'repair'; id: number }
   | { c: 'order'; kind: string; x: number; z: number; r: number } | { c: 'lift'; id: number } | { c: 'crateBack'; id: number }
-  | { c: 'fix'; id: number } | { c: 'five' } | { c: 'accept'; id: number } | { c: 'refuse'; id: number };
+  | { c: 'fix'; id: number } | { c: 'five' } | { c: 'accept'; id: number } | { c: 'refuse'; id: number } | { c: 'study'; id: string } | { c: 'perk'; id: string };

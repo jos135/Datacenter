@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { CABLE, DEF, FAULTS, PLACES, size } from '../../shared/catalog.ts';
-import { cableLength, freePort, placeProblem, route } from '../../shared/commands.ts';
+import { cableLength, costOf, freePort, placeProblem, route } from '../../shared/commands.ts';
+import { repairSteps } from '../../shared/sim.ts';
+import { fx } from '../../shared/research.ts';
 import { CARRY_DISCOUNT, CRISES } from '../../shared/crew.ts';
 import type { Cable, CableKind, Crate, Machine } from '../../shared/types.ts';
 import { cash, cmd, game, held, me } from './game';
@@ -130,7 +132,7 @@ export class Controls {
     const on = (...c: string[]) => (c.some(k => this.keys.has(k)) ? 1 : 0), open = this.ui.isOpen();
     const f = open ? 0 : on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), s = open ? 0 : on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft');
     if (f || s) {
-      const box = carried(), load = box ? [1, 0.55, 0.95][Math.min(2, box.holders.length)] : 1, run = on('ShiftLeft', 'ShiftRight') && !(box && box.holders.length < 2) ? 1.55 : 1, v = 2.9 * run * load * ((me()?.coffee ?? 0) > 0 ? 1.4 : 1) * dt / Math.hypot(f, s), sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), stuck = this.solid(this.pos.x, this.pos.z);
+      const box = carried(), load = box ? [1, 0.55, 0.95][Math.min(2, box.holders.length)] : 1, run = on('ShiftLeft', 'ShiftRight') && !(box && box.holders.length < 2) ? 1.55 : 1, v = 2.9 * run * load * fx(w, 'shoes', 1.12) * ((me()?.coffee ?? 0) > 0 ? 1.4 : 1) * dt / Math.hypot(f, s), sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), stuck = this.solid(this.pos.x, this.pos.z);
       const x = this.pos.x + (-sin * f + cos * s) * v, z = this.pos.z + (-cos * f - sin * s) * v, room = PLACES[w.location];
       if (stuck || !this.solid(x, this.pos.z)) this.pos.x = x;
       if (stuck || !this.solid(this.pos.x, z)) this.pos.z = z;
@@ -174,7 +176,7 @@ export class Controls {
     const dir = ray.direction; this.view.handAt = !mine ? null : a.machine ? [ray.origin.x + dir.x * near, Math.max(0.1, ray.origin.y + dir.y * near), ray.origin.z + dir.z * near] : a.floor ? [Math.round(a.floor.x * 8) / 8, 0.04, Math.round(a.floor.z * 8) / 8] : [ray.origin.x + dir.x * 1.3, Math.max(0.3, 1.1 + dir.y), ray.origin.z + dir.z * 1.3];
   }
 
-  private price(p: { kind: string; carry?: boolean }) { return Math.round(DEF[p.kind].price * (p.carry ? 1 - CARRY_DISCOUNT : 1)); }
+  private price(p: { kind: string; carry?: boolean }) { return Math.round(costOf(game.world!, p.kind) * (p.carry ? 1 - CARRY_DISCOUNT : 1)); }
   /** Short help for what the player looks at. Each entry is a key and what it does. */
   prompts(): { title: string; info?: string; keys: [string, string][] } | null {
     const w = game.world; if (!w || this.ui.isOpen()) return null;
@@ -189,7 +191,7 @@ export class Controls {
     if (a.board) return { title: 'Mission Board', keys: [['E', 'Open']] };
     if (m) {
       const d = DEF[m.kind], n = this.view.numbers.get(m.id), title = n ? `Rack ${String(n).padStart(2, '0')}` : m.worker ? `${m.worker.name}'s ${d.name.toLowerCase()}`.replace("A drone's drone dock", 'Drone dock') : d.name;
-      if (m.fault) { const f = FAULTS[m.fault.type]; return { title: `${title}: ${f.name.toLowerCase()}`, info: `Step ${m.fault.step + 1} of ${f.steps.length}`, keys: [['Hold E', f.steps[m.fault.step]]] }; }
+      if (m.fault) { const f = FAULTS[m.fault.type]; return { title: `${title}: ${f.name.toLowerCase()}`, info: `Step ${m.fault.step + 1} of ${repairSteps(w, m)}`, keys: [['Hold E', f.steps[m.fault.step]]] }; }
       const s = m.s, unit = d.feeds === 'network' ? 'racks' : 'kW', info = m.slots ? View.state(m) || `${(s?.out ?? 0).toLocaleString('en-US')} cu` : d.feeds && s ? (s.cap ? `${Math.round(s.load * s.cap * 10) / 10} of ${s.cap} ${unit}${s.load > 1 ? '. Overloaded!' : ''}` : `Not connected to a ${d.feeds === 'power' ? 'generator' : d.feeds === 'coolant' ? 'chiller' : 'modem'}`) : undefined;
       const wires: [string, string][] = this.wires(m).slice(0, 1).map(k => ['C', CABLE[k].name]);
       return { title, info, keys: [['E', d.role === 'coffee' ? 'Drink coffee' : 'Open'], ...wires, ['G', 'Move']] };

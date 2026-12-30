@@ -3,6 +3,7 @@
 import { aiDemand, CORE, DEF, GENRE, GENRES, MODES, PART, PARTS, PLACES, productSlots, projectSlots, SCOPES, type PartType } from '../shared/catalog.ts';
 import { goalsDone, LEVELS } from '../shared/campaign.ts';
 import { apply, freePort, placeProblem, Refused } from '../shared/commands.ts';
+import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, rackSpec, tick } from '../shared/sim.ts';
 import type { CableKind, Command, Kind, Machine, Mode, Player, World } from '../shared/types.ts';
 
@@ -119,6 +120,7 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     for (const m of w.machines.filter(q => q.fault)) { wait(6); me.x = m.x; me.z = m.z; while (m.fault) if (!act({ c: 'repair', id: m.id }, 1.4)) break; }
     for (const d of w.deals) if (!d.on && d.type !== 'rent') act({ c: 'accept', id: d.id }, 2);
     for (const s of [...w.crisis?.spots ?? []]) { wait(5); me.x = s.x; me.z = s.z; while (w.crisis?.spots.some(q => q.id === s.id)) if (!act({ c: 'fix', id: s.id }, 1)) break; }
+    { const p = PERKS.filter(q => q.place === perkChoice(w)); if (p.length) act({ c: 'perk', id: p[seed % 3].id }, 5); const t = TOPICS.find(q => q.level <= w.level && q.cost <= w.research.points && !w.research.done.includes(q.id) && (!q.needs || w.research.done.includes(q.needs))); if (t) act({ c: 'study', id: t.id }, 3); }
     products();
     if (w.level >= 4 && w.location < 3 && PLACES[w.location + 1].level <= w.level) act({ c: 'expand' }, 5);
     const team = w.machines.filter(m => m.worker), want = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6][w.level] ?? 6;

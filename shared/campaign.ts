@@ -35,25 +35,25 @@ export const LEVELS: Level[] = [
     goal('Launch a product that scores 75', 75, w => w.counts.best, 'Reviews tell you which values were off. Your notes are kept.'),
   ] },
   { name: 'Growing Pains', chapter: 'The warehouse', reward: 25000, story: 'Customers want updates, more speed and someone who picks up the phone.', goals: [
-    racksUp(6), compute(300),
+    racksUp(6), compute(400),
     goal('Release 3 updates', 3, w => w.counts.updates, 'Updates bring back customers of an older product.'),
     goal('Launch a large product', 1, w => (w.counts.biggest >= 2 ? 1 : 0), 'Choose Large when you plan it.'),
   ] },
   { name: 'Always On', chapter: 'The warehouse', reward: 90000, story: 'The first big customer has one demand: it must never go down.', goals: [
     goal('Run 4 racks for 5 minutes without a long outage', 300, w => w.counts.streak, 'Repair every fault within a minute. A technician helps.'),
-    goal('Earn $12,000 a minute', 12000, w => w.income, 'Large products and rental add up.', true),
+    goal('Earn $15,000 a minute', 15000, w => w.income, 'Large products and rental add up.', true),
   ] },
   { name: 'Going Big', chapter: 'The data hall', reward: 250000, story: 'Investors walk through the aisles and nod. There is a real hall with your name on it.', goals: [
-    move(2), racksUp(10), compute(2500),
+    move(2), racksUp(10), compute(4000),
     goal('Launch a huge product', 1, w => (w.counts.biggest >= 3 ? 1 : 0), 'It takes a lot of computing power.'),
   ] },
   { name: 'A Mind of Its Own', chapter: 'The data hall', reward: 600000, story: 'What if the racks could think along? The model lab opens.', goals: [
     goal('Train your first AI model', 1, w => w.model.gen, 'Set racks to Training.'),
-    racksUp(14), compute(9000),
+    racksUp(14), compute(14000),
   ] },
   { name: 'Everyone Uses It', chapter: 'The data hall', reward: 2500000, story: 'Your model answers homework, love letters and tax forms. All at once.', goals: [
     goal('Serve 30,000 AI users', 30000, w => w.ai.users, 'Open the AI platform and set racks to it. A better model attracts more people.'),
-    goal('Earn $10 million in total', 1e7, w => w.earned, 'Every business counts.', true),
+    goal('Earn $18 million in total', 1.8e7, w => w.earned, 'Every business counts.', true),
   ] },
   { name: 'The Campus', chapter: 'The campus', reward: 6000000, story: 'A field, a fence and a permit for a very small reactor.', goals: [
     move(3), goal('Start a pocket reactor', 1, w => has(w, 'gen4'), 'You find it in the shop under Power.'),
@@ -62,7 +62,7 @@ export const LEVELS: Level[] = [
   ] },
   { name: 'Autopilot', chapter: 'The campus', reward: 12000000, story: 'You drink coffee. The company runs. It feels strange.', goals: [
     goal('Have 5 employees and 2 drones', 7, w => Math.min(5, w.machines.filter(m => m.worker && m.worker.role !== 'drone').length) + Math.min(2, has(w, 'dock')), 'Desks and drone docks are in the shop under Team.'),
-    racksUp(28), compute(150000), goal('Train the third AI model', 3, w => w.model.gen, 'Set more racks to Training.'),
+    racksUp(28), compute(220000), goal('Train the third AI model', 3, w => w.model.gen, 'Set more racks to Training.'),
   ] },
   { name: 'Gigawatt', chapter: 'The campus', reward: 0, story: 'It started with one rack in a garage. Now light up the sky.', goals: [
     goal('Place the Gigawatt Core', 1, w => has(w, 'core'), 'It needs a lot of floor space.'),

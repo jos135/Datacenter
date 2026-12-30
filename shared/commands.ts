@@ -2,6 +2,7 @@ import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
 import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { acceptDeal } from './market.ts';
+import { choosePerk, fx, study } from './research.ts';
 import { random, repairStep, type Emit } from './sim.ts';
 import type { Cable, CableKind, Command, Machine, Player, Vec2, World } from './types.ts';
 
@@ -52,6 +53,10 @@ const snap = (v: unknown) => Math.round(num(v) * 8) / 8;
 function pay(w: World, n: number) { if (w.money < n) no(`You need ${money(n)}.`); w.money -= n; }
 function unlock(w: World, level: number) { if (w.level < level) no(`Unlocks at level ${level}.`); }
 const partsValue = (m: Machine) => (m.slots ?? []).reduce((s, q) => s + (q ? PART[q].price : 0), 0);
+/** What a machine or part costs this company. */
+export const costOf = (w: World, kind: string) => Math.round(DEF[kind].price * fx(w, 'penny', 0.92));
+export const partCost = (w: World, price: number) => Math.round(price * fx(w, 'tinker', 0.92));
+export const reach = (w: World) => MAX_CABLE * fx(w, 'clips', 1.5);
 export const saleValue = (m: Machine) => Math.floor((DEF[m.kind].price + partsValue(m)) * RESALE);
 
 /** Carries out one request from a player. Throws Refused with a readable reason. */
@@ -66,7 +71,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       unlock(w, d.level);
       if (d.role === 'core' && w.machines.some(m => m.kind === 'core')) no('One is enough.');
       const why = placeProblem(w, c.kind, x, z, r); if (why) no(why);
-      pay(w, d.price);
+      pay(w, costOf(w, c.kind));
       w.machines.push(newMachine(w, c.kind, x, z, r)); emit({ type: 'toast', text: '', sound: 'place' });
       return;
     }
@@ -77,7 +82,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       if (d.role !== 'rack' && d.role !== 'source') no('Only racks and big machines come in a crate.');
       if (w.crates.length >= 6) no('Carry in the other crates first.');
       const why = placeProblem(w, c.kind, x, z, r); if (why) no(why);
-      const price = Math.round(d.price * (1 - CARRY_DISCOUNT)); pay(w, price);
+      const price = Math.round(costOf(w, c.kind) * (1 - CARRY_DISCOUNT)); pay(w, price);
       w.crates.push({ id: w.nextId++, kind: c.kind, ...doorSpot(w), tx: x, tz: z, r, price, holders: [], by: [] });
       emit({ type: 'toast', text: `A crate with a ${d.name.toLowerCase()} is waiting by the door.`, sound: 'cash' });
       return;
@@ -93,6 +98,8 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
     case 'crateBack': { const q = w.crates.find(x => x.id === c.id) ?? no('That crate is gone.'); w.crates = w.crates.filter(x => x !== q); w.money += q.price; emit({ type: 'toast', text: `Sent back for ${money(q.price)}.`, sound: 'cash' }); return; }
     case 'accept': { const why = acceptDeal(w, c.id); if (why) no(why); emit({ type: 'toast', text: '', sound: 'cash' }); return; }
     case 'refuse': w.deals = w.deals.filter(q => q.id !== c.id); return;
+    case 'study': { const why = study(w, String(c.id)); if (why) no(why); emit({ type: 'good', text: 'A bright idea! Research complete.', sound: 'level' }); return; }
+    case 'perk': { const why = choosePerk(w, String(c.id)); if (why) no(why); emit({ type: 'good', text: 'This is who you are now.', sound: 'level' }); return; }
     case 'fix': { const why = fixSpot(w, me, int(c.id, 1, 99), emit); if (why) no(why); return; }
     case 'five': {
       const near = players.filter(p => p.id !== me.id).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
@@ -118,7 +125,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       if (part?.id === old) return;
       if (part) { if (part.type !== BAYS[slot]) no('That part does not fit in this bay.'); unlock(w, part.level); }
       const back = old ? Math.floor(PART[old].price * RESALE) : 0;
-      if (part) pay(w, part.price - back); else w.money += back;
+      if (part) pay(w, partCost(w, part.price) - back); else w.money += back;
       m.slots![slot] = part?.id ?? null; emit({ type: 'toast', text: '', sound: 'part' });
       return;
     }
@@ -128,12 +135,12 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       const empty = [4, 5, 7, 0, 1, 2, 3, 6].filter(i => !m.slots![i]), need = Math.max(1, empty.length);
       empty.forEach((slot, n) => {
         const best = PARTS.filter(q => q.type === BAYS[slot] && q.level <= w.level && q.price <= Math.max(w.money / Math.max(1, Math.min(need, 5) - n), n > 3 ? w.money * 0.5 : 0)).at(-1) ?? PARTS.find(q => q.type === BAYS[slot] && q.price <= w.money);
-        if (best) { w.money -= best.price; m.slots![slot] = best.id; fitted++; }
+        if (best) { w.money -= partCost(w, best.price); m.slots![slot] = best.id; fitted++; }
       });
       const watts = m.slots!.reduce((s, q) => s + (q ? PART[q].watts : 0), 0), psu = m.slots![7];
       if (psu && PART[psu].supply! < watts) {
         const big = PARTS.find(q => q.type === 'psu' && q.supply! >= watts && q.level <= w.level);
-        if (big && w.money + PART[psu].price >= big.price) { w.money += PART[psu].price - big.price; m.slots![7] = big.id; }
+        if (big && w.money + PART[psu].price * RESALE >= partCost(w, big.price)) { w.money += PART[psu].price * RESALE - partCost(w, big.price); m.slots![7] = big.id; }
       }
       if (!fitted) no('No empty bay you can afford to fill.');
       emit({ type: 'toast', text: '', sound: 'part' });
@@ -157,7 +164,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
     case 'cpoint': {
       const q = mine(), room = PLACES[w.location], pt: Vec2 = [snap(c.x), snap(c.z)];
       if (Math.abs(pt[0]) > room.w / 2 || Math.abs(pt[1]) > room.d / 2) no('Outside the room.');
-      if (q.pts.length >= 40 || cableLength(route(w, q, pt)) > MAX_CABLE) no('The cable is not long enough.');
+      if (q.pts.length >= 40 || cableLength(route(w, q, pt)) > reach(w)) no('The cable is not long enough.');
       q.pts.push(pt);
       return;
     }
@@ -175,8 +182,8 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       if (m.id === q.a) no('That is where the cable starts.');
       if (port < 0) no('No free socket for this cable.');
       const done: Cable = { ...q, b: m.id, pb: port, holder: null }, len = cableLength(route(w, done));
-      if (len > MAX_CABLE) no('The cable is not long enough.');
-      pay(w, len * CABLE[q.kind].price);
+      if (len > reach(w)) no('The cable is not long enough.');
+      pay(w, len * CABLE[q.kind].price * fx(w, 'clips', 0.5));
       stat(w, me.name).cables++;
       if (q.from && q.from !== me.name) { together(w, [q.from, me.name], 6); emit({ type: 'good', text: `${q.from} and ${me.name} laid a cable together.` }); }
       delete (done as Partial<Cable>).from; delete q.from; Object.assign(q, done); emit({ type: 'toast', text: '', sound: 'plug' });
@@ -194,7 +201,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
       if (w.products.length + w.projects.filter(x => x.type === 'new').length >= productSlots(w.level)) no('Too many live products. Retire one first.');
       const name = String(q.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24) || productName(q.genre, names(w), () => (w.nextId * 0.6180339887) % 1);
-      w.projects.push({ id: w.nextId++, kind: q.kind, genre: q.genre, audience: int(q.audience, 0, 2), price: int(q.price, 0, 2), scope, mix, name, work: SCOPES[scope].work, done: 0, type: 'new', hot: w.trend.genre === q.genre });
+      w.projects.push({ id: w.nextId++, kind: q.kind, genre: q.genre, audience: int(q.audience, 0, 2), price: int(q.price, 0, 2), scope, mix, name, logo: Math.abs(Math.trunc(Number(q.logo) || 0)) % 1000, work: SCOPES[scope].work * (scope > 2 ? fx(w, 'giant', 0.85) : 1), done: 0, type: 'new', hot: w.trend.genre === q.genre });
       return;
     }
     case 'update': {
@@ -202,7 +209,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       if (w.projects.some(q => q.target === t.id)) no('An update is already in development.');
       if (w.projects.length >= projectSlots(w.level)) no('All development slots are in use.');
       const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, viral: _w, copy: _c, ...plan } = t;
-      w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35, done: 0, type: 'update', target: t.id, hot: false });
+      w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35 * fx(w, 'patch', 0.6), done: 0, type: 'update', target: t.id, hot: false });
       return;
     }
     case 'cancel': { const i = w.projects.findIndex(q => q.id === c.id && q.type !== 'core'); if (i < 0) no('That project cannot be stopped.'); w.projects.splice(i, 1); return; }

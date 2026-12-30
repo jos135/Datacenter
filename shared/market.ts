@@ -1,5 +1,6 @@
 // The world outside: rivals, big customers, viral hits, copycats, heat waves and the news.
 import { GENRE, GENRES, KINDS } from './catalog.ts';
+import { fx, ideas, knows } from './research.ts';
 import { random, type Emit } from './sim.ts';
 import type { Deal, Kind, Product, World } from './types.ts';
 
@@ -18,7 +19,6 @@ const pick = <T>(w: World, l: T[]) => l[Math.floor(random(w) * l.length)];
 const cash = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 
 export function news(w: World, text: string) { w.news = [{ at: Math.floor(w.clock), text }, ...w.news].slice(0, 12); }
-export const newRivals = () => RIVALS.map((_, i) => ({ income: 80 + i * 90, beaten: false }));
 /** The place of the company among its rivals, from 1. */
 export const rank = (w: World) => 1 + w.rivals.filter(r => r.income > w.income).length;
 
@@ -34,15 +34,16 @@ export const dealGoal = (d: Deal) => (d.type === 'launch' ? 1 : d.type === 'rent
 function offer(w: World, emit: Emit) {
   const types: Deal['type'][] = ['launch', 'launch', 'launch']; if (w.level >= 3) types.push('uptime'); if (w.products.length > 2) types.push('update', 'update'); if (w.level >= 5) types.push('rent');
   const type = pick(w, types), special = type === 'launch' && random(w) < 0.5, g = pick(w, GENRES), kind = pick(w, ['app', 'game', 'saas'] as Kind[]);
-  const reward = Math.round(Math.max(usual(w), w.income) * (type === 'launch' ? (special ? 1.8 : 1.3) : type === 'uptime' ? 0.9 : 1.2) / 50) * 50;
+  const reward = Math.round(Math.max(usual(w), w.income) * (type === 'launch' ? (special ? 1.8 : 1.3) : type === 'uptime' ? 0.9 : 1.2) * fx(w, 'open', 1.3) / 50) * 50;
   const d: Deal = { id: w.nextId++, client: pick(w, CLIENTS), type, target: type === 'launch' ? [60, 65, 70, 75, 80][Math.min(4, Math.floor(w.level / 2))] : type === 'rent' ? Math.max(20, Math.round(w.compute * 0.25)) : type === 'update' ? 2 : 1, ...(type === 'launch' && (special ? { genre: g.id } : { kind })), reward, left: 150, done: 0, on: false };
   w.deals.push(d); emit({ type: 'toast', text: `${d.client} has a job for you: ${dealText(d)}. Reward: ${cash(reward)}. See the Market tab.`, sound: 'mark' });
 }
 function finish(w: World, d: Deal, emit: Emit) {
-  w.deals = w.deals.filter(q => q !== d); w.money += d.reward; w.earned += d.reward; w.dealsDone++;
+  w.deals = w.deals.filter(q => q !== d); w.money += d.reward; w.earned += d.reward; w.dealsDone++; ideas(w, 3);
   news(w, `${d.client} is a happy customer of ${w.name}.`); emit({ type: 'good', text: `${d.client} pays you ${cash(d.reward)}. Well done!`, sound: 'cash' });
 }
 export function onLaunch(w: World, p: Product, emit: Emit) {
+  ideas(w, p.score / 30 * (1 + p.scope * 0.5)); if (knows(w, 'hype')) p.viral = 30;
   const d = w.deals.find(q => q.on && q.type === 'launch' && p.score >= q.target && (!q.genre || q.genre === p.genre) && (!q.kind || q.kind === p.kind)); if (d) finish(w, d, emit);
   if (p.score >= 90) news(w, `${p.name} scores ${p.score}. Critics are smiling, which is rare.`);
 }
@@ -56,7 +57,7 @@ function surprise(w: World, emit: Emit) {
   const calm = w.products.filter(p => !p.viral && !p.copy), best = [...calm].sort((a, b) => b.income - a.income);
   const list: [number, () => void][] = [];
   if (w.deals.length < 3) list.push([w.deals.some(d => !d.on) ? 1 : 5, () => offer(w, emit)]);
-  if (w.level >= 3 && calm.length) list.push([2, () => { const p = pick(w, calm); p.viral = VIRAL_SECONDS; news(w, `Everybody is talking about ${p.name}.`); emit({ type: 'good', text: `${p.name} goes viral! It earns ${VIRAL} times as much for ${VIRAL_SECONDS} seconds.`, sound: 'launch' }); }]);
+  if (w.level >= 3 && calm.length) list.push([2, () => { const p = pick(w, calm); const secs = VIRAL_SECONDS * fx(w, 'mouth', 2); p.viral = secs; news(w, `Everybody is talking about ${p.name}.`); emit({ type: 'good', text: `${p.name} goes viral! It earns ${VIRAL} times as much for ${secs} seconds.`, sound: 'launch' }); }]);
   if (w.level >= 4 && best.length > 1) list.push([2, () => { const p = best[Math.floor(random(w) * 2)], by = Math.floor(random(w) * RIVALS.length); p.copy = { by, left: COPY_SECONDS }; news(w, `${RIVALS[by].name} shows a product that looks a lot like ${p.name}.`); emit({ type: 'bad', text: `${RIVALS[by].name} copied ${p.name}. It earns 25% less for a while. An update puts you ahead again.`, sound: 'no' }); }]);
   if (w.level >= 4 && !w.heat) list.push([1, () => { w.heat = { wait: 60, left: HEAT_SECONDS }; news(w, 'Heat wave on the way. Ice cream is sold out.'); emit({ type: 'toast', text: 'A heat wave starts in one minute. Chillers will cool 20% less for 3 minutes.', sound: 'mark' }); }]);
   if (!list.length) return;
@@ -81,6 +82,7 @@ export function tickMarket(w: World, dt: number, rented: number, emit: Emit) {
     else if ((w.heat.left -= dt) <= 0) { w.heat = null; emit({ type: 'good', text: 'The heat wave is over.' }); }
   }
   // Rivals grow with the company, each at its own pace, so that there is always someone to beat.
+  if (!w.rivals.length) w.rivals = RIVALS.map((_, i) => { const income = usual(w) * [0.55, 1, 1.6][i]; return { income, beaten: w.income > income }; });
   w.rivals.forEach((r, i) => {
     const goal = usual(w) * [0.55, 1, 1.6][i] * (1 + 0.2 * Math.sin(w.clock / 170 + i * 2));
     r.income = Math.round((r.income + (goal - r.income) * Math.min(1, dt * 0.004)) * 100) / 100;

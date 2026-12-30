@@ -1,5 +1,6 @@
 // Playing together: mild crises, carrying crates, team spirit and who did what.
 import { DEF, PLACES, size } from './catalog.ts';
+import { fx, ideas, knows } from './research.ts';
 import { random, type Emit } from './sim.ts';
 import type { Crate, CrewStat, Machine, Player, World } from './types.ts';
 
@@ -11,6 +12,8 @@ export const CRISES: Record<string, { name: string; about: string; spot: string;
   hack: { name: 'Hackers', about: 'Customers are a little nervous. Income is lower until every strange laptop is unplugged.', spot: 'Strange laptop', steps: ['Pull the plug', 'Close the lid'], hits: 'money', level: 5 },
 };
 export const CRISIS_SLOWDOWN = 0.8;
+/** How much is left of the normal speed or income. */
+export const slowdown = (w: World) => (knows(w, 'calm') ? 1 - (1 - CRISIS_SLOWDOWN) / 2 : CRISIS_SLOWDOWN);
 export const CRISIS_SECONDS = 120;
 export const CARRY_DISCOUNT = 0.15;
 export const SPIRIT_SPEED = 0.25;
@@ -56,7 +59,7 @@ export function fixSpot(w: World, me: Player, id: number, emit: Emit): string {
   c.spots = c.spots.filter(q => q !== s); if (!c.by.includes(me.name)) c.by.push(me.name); stat(w, me.name).crises++;
   if (c.spots.length) { emit({ type: 'toast', text: '', sound: 'part' }); return ''; }
   const team = c.by.length > 1, bonus = Math.round((150 * w.level + w.income * 0.6) * (team ? 1.5 : 1));
-  w.money += bonus; w.earned += bonus; together(w, c.by, team ? 22 : 12); w.crisis = null;
+  w.money += bonus; w.earned += bonus; together(w, c.by, team ? 22 : 12); w.crisis = null; ideas(w, team ? 3 : 2);
   emit({ type: 'good', text: `${CRISES[c.type].name} solved by ${andList(c.by)}. ${team ? 'Team bonus' : 'Bonus'}: $${bonus.toLocaleString('en-US')}.`, sound: 'fixed' });
   return '';
 }
@@ -103,7 +106,7 @@ export function newMachine(w: World, kind: string, x: number, z: number, r: numb
 }
 
 export function tickCrew(w: World, dt: number, players: Player[], emit: Emit) {
-  w.spirit = Math.max(0, w.spirit - dt * 0.035);
+  w.spirit = Math.max(0, w.spirit - dt * 0.035 * fx(w, 'rituals', 0.5));
   w.fiveIn = Math.max(0, w.fiveIn - dt);
   crates(w, players, emit);
   if (w.crisis) {

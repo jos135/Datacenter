@@ -1,7 +1,8 @@
 import { aiDemand, BAYS, CORE, DEF, FAULTS, GENRE, GENRES, HALF_LIFE, KINDS, minSeconds, modelWork, PART, RATE, ROLES, SCOPES } from './catalog.ts';
 import { goalsDone, LEVELS } from './campaign.ts';
-import { andList, CRISES, CRISIS_SLOWDOWN, spiritBoost, stat, tickCrew, together } from './crew.ts';
-import { boost, HEAT, newRivals, onLaunch, onUpdate, tickMarket } from './market.ts';
+import { andList, CRISES, slowdown, spiritBoost, stat, tickCrew, together } from './crew.ts';
+import { fx, knows } from './research.ts';
+import { boost, HEAT, onLaunch, onUpdate, tickMarket } from './market.ts';
 import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
 export type Emit = (e: GameEvent) => void;
@@ -22,7 +23,8 @@ export function newWorld(name: string, seed = 1): World {
     counts: { launches: { app: 0, game: 0, saas: 0 }, biggest: -1, best: 0, updates: 0, repairs: 0, streak: 0 },
     coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, nextFault: 60,
     crates: [], crisis: null, nextCrisis: 240, spirit: 0, fiveIn: 0, crew: [],
-    rivals: newRivals(), deals: [], dealsDone: 0, heat: null, nextSurprise: 60, news: [],
+    rivals: [], deals: [], dealsDone: 0, heat: null, nextSurprise: 60, news: [],
+    research: { points: 0, done: [] }, perks: [],
   };
 }
 
@@ -46,7 +48,7 @@ function groups(w: World, kind: CableKind) {
 }
 
 export const staff = (w: World, role: string) => w.machines.filter(m => m.worker?.role === role).length;
-export const halfLife = (w: World) => HALF_LIFE * (1 + 0.12 * Math.min(6, staff(w, 'marketer')));
+export const halfLife = (w: World) => HALF_LIFE * (1 + 0.12 * Math.min(6, staff(w, 'marketer'))) * fx(w, 'fans', 1.15);
 /** How close a product is to the best moment for an update: when half its income has faded. `v` goes from 0 to 1. */
 export function updateDue(w: World, p: Product) { const hl = halfLife(w); return { v: Math.min(1, p.age / hl), left: Math.max(0, hl - p.age) }; }
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -58,7 +60,7 @@ function utilities(w: World, dt: number, emit: Emit) {
   for (const kind of ['power', 'coolant', 'network'] as const) {
     const find = groups(w, kind), cap = new Map<number, number>(), use = new Map<number, number>();
     const add = (map: Map<number, number>, k: number, v: number) => map.set(k, (map.get(k) ?? 0) + v);
-    for (const m of w.machines) { const d = DEF[m.kind]; if (d.role === 'source' && d.feeds === kind && !m.fault) add(cap, find(m.id), d.capacity! * (kind === 'coolant' && w.heat && w.heat.wait <= 0 ? HEAT : 1)); }
+    for (const m of w.machines) { const d = DEF[m.kind]; if (d.role === 'source' && d.feeds === kind && !m.fault) add(cap, find(m.id), d.capacity! * (kind === 'coolant' && w.heat && w.heat.wait <= 0 ? (knows(w, 'calm') ? 1 - (1 - HEAT) / 2 : HEAT) : 1) * (kind === 'coolant' ? fx(w, 'airflow', 1.15) : kind === 'power' ? fx(w, 'fuses', 1.15) : 1)); }
     for (const m of racks) { const s = specs.get(m.id)!; if (!s.missing && !m.fault) add(use, find(m.id), kind === 'network' ? 1 : s.watts / 1000); }
     for (const m of racks) { const g = find(m.id), c = cap.get(g) ?? 0, u = use.get(g) ?? 0; share[kind].set(m.id, c <= 0 ? 0 : u <= c ? 1 : c / u); }
     for (const m of w.machines) {
@@ -72,12 +74,12 @@ function utilities(w: World, dt: number, emit: Emit) {
       }
     }
   }
-  if (w.crisis && CRISES[w.crisis.type].hits !== 'money') { const map = share[({ p: 'power', c: 'coolant', n: 'network' } as const)[CRISES[w.crisis.type].hits as 'p']]; for (const [id, v] of map) map.set(id, v * CRISIS_SLOWDOWN); }
+  if (w.crisis && CRISES[w.crisis.type].hits !== 'money') { const map = share[({ p: 'power', c: 'coolant', n: 'network' } as const)[CRISES[w.crisis.type].hits as 'p']]; for (const [id, v] of map) map.set(id, v * slowdown(w)); }
   let total = 0, kw = 0;
   const pool = { build: 0, rent: 0, mine: 0, train: 0, ai: 0 };
   for (const m of racks) {
     const s = specs.get(m.id)!, p = share.power.get(m.id)!, c = share.coolant.get(m.id)!, n = share.network.get(m.id)!;
-    const out = m.fault || s.missing ? 0 : s.out * p * c * n, on = out > 0;
+    const out = m.fault || s.missing ? 0 : s.out * p * c * n * fx(w, 'clock', 1.08) * fx(w, 'liquid', 1.1) * fx(w, 'think', 1.08), on = out > 0;
     m.s = { on, out: Math.round(out * 10) / 10, kw: r2(p && !m.fault && !s.missing ? s.watts / 1000 : 0), p: r2(p), c: r2(c), n: r2(n), load: 0, cap: 0 };
     total += out; kw += m.s.kw; pool[m.mode ?? 'build'] += out;
   }
@@ -91,10 +93,11 @@ function breakIt(w: World, m: Machine, emit: Emit, text?: string) {
   emit({ type: 'bad', text: text ?? `${DEF[m.kind].name}: ${FAULTS[type].name.toLowerCase()}. Look at it and hold E.`, sound: 'alarm' });
 }
 
+export const repairSteps = (w: World, m: Machine) => FAULTS[m.fault!.type].steps.length - (knows(w, 'tools') ? 1 : 0);
 export function repairStep(w: World, m: Machine, emit: Emit, who: string) {
   if (!m.fault) return;
   m.fault.step++; const by = m.fault.by ??= []; if (!by.includes(who)) by.push(who);
-  if (m.fault.step >= FAULTS[m.fault.type].steps.length) {
+  if (m.fault.step >= repairSteps(w, m)) {
     delete m.fault; w.counts.repairs++;
     const people = by.filter(n => !w.machines.some(q => q.worker?.name === n)); for (const n of people) stat(w, n).repairs++;
     if (people.length) together(w, people, people.length > 1 ? 9 : 3);
@@ -106,7 +109,7 @@ export function scoreOf(w: World, pl: Plan) {
   const g = GENRE[pl.genre], off = pl.mix.reduce((s, v, i) => s + Math.abs(v - g.mix[i]), 0) / 2;
   const aud = [1, 0.85, 0.7][Math.abs(pl.audience - g.audience)], price = [1, 0.92, 0.78][Math.abs(pl.price - g.audience)];
   const team = 0.92 + 0.025 * w.model.gen + 0.01 * Math.min(6, staff(w, 'developer'));
-  return Math.max(5, Math.min(100, 100 * Math.max(0, 1 - off / 10) ** 1.2 * aud * price * team));
+  return Math.max(5, Math.min(100, 100 * Math.max(0, 1 - off / 10) ** 1.2 * aud * price * team + (knows(w, 'testers') ? 3 : 0) + (knows(w, 'quality') ? 3 : 0)));
 }
 
 function launch(w: World, p: Project, emit: Emit) {
@@ -138,7 +141,7 @@ function launch(w: World, p: Project, emit: Emit) {
   onLaunch(w, w.products.at(-1)!, emit);
 }
 
-export const projectSpeed = (w: World) => (1 + 0.06 * Math.min(8, staff(w, 'developer'))) * spiritBoost(w);
+export const projectSpeed = (w: World) => (1 + 0.06 * Math.min(8, staff(w, 'developer'))) * spiritBoost(w) * fx(w, 'reuse', 1.1) * fx(w, 'owls', 1.08);
 
 function helpers(w: World, dt: number, emit: Emit) {
   const homes = w.machines.filter(m => m.worker?.role === 'technician' || m.worker?.role === 'drone');
@@ -148,12 +151,12 @@ function helpers(w: World, dt: number, emit: Emit) {
     const home = homes.find(m => m.id === h.id)!, drone = home.worker!.role === 'drone';
     let job = h.job === null ? undefined : w.machines.find(m => m.id === h.job && m.fault);
     if (!job) {
-      job = w.machines.find(m => m.fault && m.fault.age > (drone ? 4 : 10) && !w.helpers.some(o => o !== h && o.job === m.id));
+      job = w.machines.find(m => m.fault && m.fault.age > (drone ? 4 : 10) * fx(w, 'shift', 0) && !w.helpers.some(o => o !== h && o.job === m.id));
       h.job = job?.id ?? null; h.wait = 0;
     }
     const goal = job ?? home, tx = goal.x, tz = goal.z + (job ? DEF[job.kind].d / 2 + 0.5 : 0.7), dx = tx - h.x, dz = tz - h.z, dist = Math.hypot(dx, dz);
-    if (dist > 0.15) { const s = Math.min(1, (drone ? 4.5 : 1.9) * dt / dist); h.x = r2(h.x + dx * s); h.z = r2(h.z + dz * s); if (dist * (1 - s) > 0.15 && s < 0.02) h.x = tx; }
-    else if (job) { h.wait += dt; if (h.wait >= (drone ? 2 : 4)) { h.wait = 0; repairStep(w, job, emit, home.worker!.name); } }
+    if (dist > 0.15) { const s = Math.min(1, (drone ? 4.5 : 1.9) * fx(w, 'robots', 2) * dt / dist); h.x = r2(h.x + dx * s); h.z = r2(h.z + dz * s); if (dist * (1 - s) > 0.15 && s < 0.02) h.x = tx; }
+    else if (job) { h.wait += dt; if (h.wait >= (drone ? 2 : 4) * fx(w, 'shift', 0.5)) { h.wait = 0; repairStep(w, job, emit, home.worker!.name); } }
   }
 }
 
@@ -174,17 +177,17 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   // Money
   const hl = halfLife(w);
   let income = 0;
-  for (const p of w.products) { p.age += dt; p.income = r2(p.peak * 0.5 ** (p.age / hl) * boost(p)); income += p.income; }
+  for (const p of w.products) { p.age += dt; p.income = r2(p.peak * 0.5 ** (p.age / hl) * boost(p) * fx(w, 'legend', 1.1)); income += p.income; }
   income += pool.rent * RATE.rent * 60;
   if (w.ai.open) {
     const demand = aiDemand(w.model.gen) * (1 + 0.15 * Math.min(6, staff(w, 'marketer'))), target = Math.min(demand, pool.ai) * 25;
     w.ai.users += (target - w.ai.users) * Math.min(1, dt / 40);
     income += w.ai.users / 25 * RATE.ai * 60;
   }
-  if (w.crisis?.type === 'hack') income *= CRISIS_SLOWDOWN;
+  if (w.crisis?.type === 'hack') income *= slowdown(w);
   w.coins += pool.mine * RATE.coin * dt;
-  const wages = w.machines.reduce((s, m) => s + (m.worker ? ROLES[m.worker.role].wage * (1 + w.location * 1.5) : 0), 0);
-  w.costs = r2(kw * RATE.power * 60 + wages); w.income = r2(income);
+  const wages = w.machines.reduce((s, m) => s + (m.worker ? ROLES[m.worker.role].wage * (1 + w.location * 1.5) : 0), 0) * fx(w, 'wages', 0.7);
+  w.costs = r2(kw * RATE.power * 60 * fx(w, 'green', 0.5) + wages); w.income = r2(income);
   w.earned += income * dt / 60;
   w.money = Math.max(0, w.money + (income - w.costs) * dt / 60);
 

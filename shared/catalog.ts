@@ -127,8 +127,8 @@ export const productSlots = (level: number) => 6 + Math.floor(level / 2);
 export const modelWork = (gen: number) => 40000 * 4 ** gen;
 export const aiDemand = (gen: number) => (gen ? 520 * 2.5 ** (gen - 1) : 0);
 export const CORE = [
-  { name: 'Foundation', price: 4e6, work: 3e6 }, { name: 'Magnet ring', price: 8e6, work: 6e6 },
-  { name: 'Plasma chamber', price: 16e6, work: 12e6 }, { name: 'First light', price: 30e6, work: 24e6 },
+  { name: 'Foundation', price: 6e6, work: 8e6 }, { name: 'Magnet ring', price: 12e6, work: 16e6 },
+  { name: 'Plasma chamber', price: 22e6, work: 32e6 }, { name: 'First light', price: 40e6, work: 60e6 },
 ];
 
 // ---------- Geometry shared by the rules and the 3D view ----------

@@ -44,3 +44,9 @@ input{font:inherit;font-size:16px;color:var(--ink);background:#081421;border:1px
 #crisis:not([hidden])~#toasts{top:200px}
 .chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:20px;margin:3px 6px 0 0}.chip.hot{background:#4a1c3a;color:var(--pink)}.chip.bad{background:#46201d;color:var(--red)}.row.us{outline:1px solid var(--cyan)}.news{padding:6px 0;border-top:1px solid #1b3045;font-size:14px}.news small{display:inline-block;min-width:84px}
 #work .viral{border-color:var(--pink)}#work .viral span{color:var(--pink)}#work .copied span{color:var(--red)}.goal.deal{color:var(--amber)}
+.logo{flex:none;display:block}.logo .b{opacity:.72}.logo .h{fill:var(--k)}.logo .l{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.logo .k{fill:none;stroke:var(--k);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+button.plain{background:none;border:0;padding:0}.name{align-items:center}.row>div{flex:1;min-width:0}
+.tree{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.tree .item{margin-bottom:8px}.item.known{border-color:var(--green)}.item.known small{color:var(--green)}.perks .item{border-color:var(--amber)}
+.store{display:flex;gap:20px;align-items:center}.stars{color:var(--amber);font-size:20px}.stars i{color:#33495e;font-style:normal}.stars b{font-size:15px;color:var(--ink)}
+@media(max-width:820px){.tree{grid-template-columns:1fr}}
+#work .logo{display:inline-block;vertical-align:-5px;margin-right:7px}

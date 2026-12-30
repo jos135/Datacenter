@@ -7,6 +7,7 @@ import { applyPatch, Differ } from '../shared/diff.ts';
 import { productName } from '../shared/names.ts';
 import { CRISIS_SLOWDOWN, startCrisis } from '../shared/crew.ts';
 import { COPIED, onLaunch, onUpdate, rank, tickMarket, VIRAL } from '../shared/market.ts';
+import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 import { autoplay } from '../scripts/autoplay.ts';
@@ -80,6 +81,14 @@ test('viral products earn more, and an update beats a copycat', () => {
   const p = w.products[0]; tick(w, 0.25, quiet); const base = p.income; p.viral = 5; tick(w, 0.25, quiet); assert.ok(Math.abs(p.income / base - VIRAL) < 0.01); run(w, 6); assert.equal(p.viral, undefined);
   p.copy = { by: 0, left: 99 }; tick(w, 0.25, quiet); assert.ok(p.income / base < COPIED + 0.01); onUpdate(w, p, quiet); assert.equal(p.copy, undefined); assert.ok(p.peak > 100);
   assert.ok(rank(w) >= 1 && rank(w) <= 4);
+});
+
+test('research and perks need ideas, level and order, and then work', () => {
+  const g = garage(); for (const [m, k] of [[g.gen, 'power'], [g.cool, 'coolant'], [g.net, 'network']] as const) g.wire(m.id, k); run(g.w, 1); const before = g.w.compute;
+  assert.throws(() => g.go({ c: 'study', id: 'airflow' }), /level/); g.w.level = 12; assert.throws(() => g.go({ c: 'study', id: 'airflow' }), /ideas/); g.w.research.points = 999; assert.throws(() => g.go({ c: 'study', id: 'clock' }), /First study/);
+  for (const id of ['airflow', 'fuses', 'clock']) g.go({ c: 'study', id }); assert.equal(g.w.research.points, 999 - 43); run(g.w, 1); assert.ok(g.w.compute > before * 1.07);
+  assert.equal(perkChoice(g.w), 0); g.go({ c: 'perk', id: 'penny' }); assert.throws(() => g.go({ c: 'perk', id: 'owls' }), Refused); const m = g.w.money = 5000; g.go({ c: 'place', kind: 'rack1', x: -3, z: 0, r: 0 }); assert.equal(m - g.w.money, 552);
+  for (const q of TOPICS) assert.ok(!q.needs || TOPICS.find(x => x.id === q.needs)!.level <= q.level); for (const i of [0, 1, 2, 3]) assert.equal(PERKS.filter(q => q.place === i).length, 3);
 });
 
 test('moving to every bigger location keeps all progress in place', () => {
