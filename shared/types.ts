@@ -30,7 +30,7 @@ export interface Regular { id: number; name: string; need: number; terms: number
 export interface Crate { id: number; kind: string; x: number; z: number; tx: number; tz: number; r: number; price: number; holders: string[]; by: string[] }
 export interface Crisis { type: string; left: number; total: number; spots: { id: number; x: number; z: number; step: number }[]; by: string[] }
 export interface CrewStat { name: string; repairs: number; cables: number; carried: number; crises: number; helped: number; hat?: string }
-export interface Helper { id: number; x: number; z: number; job: number | null; wait: number }
+export interface Helper { id: number; x: number; z: number; job: number | null; wait: number; /** The corners it still has to pass. */ way?: Vec2[] }
 export interface World {
   v: 1; name: string; seed: number; clock: number; nextId: number;
   money: number; earned: number; income: number; costs: number; compute: number;

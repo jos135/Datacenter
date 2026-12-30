@@ -10,7 +10,7 @@ import { LEVELS } from '../../shared/campaign.ts';
 import { route } from '../../shared/commands.ts';
 import { dropPos, trayLength, TRAY_Y, type TrayPlan } from '../../shared/trays.ts';
 import { rackSpec, updateDue } from '../../shared/sim.ts';
-import type { Cable, Machine, Player, Vec2, World } from '../../shared/types.ts';
+import type { Helper, Cable, Machine, Player, Vec2, World } from '../../shared/types.ts';
 import { big, cash, clock, game, held } from './game';
 import { store } from './net';
 import { bot, drone, type Bot } from './world/bot';
@@ -25,7 +25,10 @@ import { buildPlace, type Room } from './world/places';
 import { bake, cable, fromChunks, mesh, trayArt, type Chunk, type Screen, type V3 } from './world/shapes';
 
 interface Shown { root: THREE.Group; parts: Placed; look: string; face?: Screen; said?: string; alarm: THREE.Mesh; person?: Bot; who?: string }
-interface Walker { root: THREE.Object3D; bot?: Bot; x: number; z: number; yaw: number; target: { x: number; z: number; yaw: number; pitch: number; y?: number }; key: string; moving: number; emote?: string; until?: number; up?: number }
+interface Walker { root: THREE.Object3D; bot?: Bot; x: number; z: number; yaw: number; target: { x: number; z: number; yaw: number; pitch: number; y?: number }; key: string; moving: number; emote?: string; until?: number; up?: number; trail?: Trail; hover?: number }
+/** What a helper still has to walk on screen: news from the server comes twice a second, and in between it keeps walking. */
+interface Trail { x: number; z: number; yaw: number; todo: Vec2[]; way: Vec2[]; hx: number; hz: number; speed: number }
+const NEWS = 0.6;
 const STAFF_COLOR: Record<string, string> = { technician: '#f2b01e', developer: '#8f6be8', marketer: '#e85c8a' };
 export const EYE = 1.55;
 
@@ -194,11 +197,32 @@ export class View {
     for (const p of game.players) if (p.id !== game.you || this.third) { const holds = w.cables.some(c => c.holder === p.id) || w.crates.some(c => c.holders.includes(p.id)); step(p.id, p.color + p.face + (p.hat ?? ''), () => { const b = bot(p.color, p.face, false, p.hat); return { root: b.root, bot: b }; }, p.id === game.you ? { x: this.eye.x, z: this.eye.z, yaw: this.eyeYaw + Math.PI, pitch: 0, y: this.eye.y - EYE } : { x: p.x, z: p.z, yaw: p.yaw + Math.PI, pitch: p.pitch, y: p.y }, 0, holds); }
     for (const h of w.helpers) {
       const home = w.machines.find(m => m.id === h.id), job = w.machines.find(m => m.id === h.job); if (!home?.worker) continue;
-      const fly = home.worker.role === 'drone', id = `h${h.id}`, old = this.walkers.get(id), at = job ?? home, dx = at.x - h.x, dz = at.z - h.z, far = Math.hypot(h.x - (old?.x ?? h.x), h.z - (old?.z ?? h.z)) > 0.15;
-      step(id, home.worker.role, () => { if (fly) return { root: drone() }; const b = bot(STAFF_COLOR.technician, 0, true); return { root: b.root, bot: b }; }, { x: fly && !job ? home.x : h.x, z: fly && !job ? home.z : h.z, yaw: far ? Math.atan2(h.x - old!.x, h.z - old!.z) : Math.atan2(dx, dz), pitch: 0 }, fly ? (job || far ? 1.9 + Math.sin(t * 3) * 0.06 : 0.35) : 0, !!job && !far && h.wait > 0);
+      const fly = home.worker.role === 'drone', id = `h${h.id}`, at = job ?? home, q = this.stroll(this.walkers.get(id)?.trail, h, dt), walking = q.todo.length > 0, parked = fly && !job && !walking && !h.way?.length;
+      if (!walking && !parked) q.yaw = Math.atan2(at.x - q.x, at.z - q.z);
+      const s = step(id, home.worker.role, () => { if (fly) return { root: drone() }; const b = bot(STAFF_COLOR.technician, 0, true); return { root: b.root, bot: b }; }, { x: q.x, z: q.z, yaw: q.yaw, pitch: 0 }, 0, !!job && !walking && h.wait > 0);
+      s.trail = q; if (fly) { const up = s.hover ?? 0.35, to = parked ? 0.35 : 1.9; s.hover = up + (to - up) * (1 - Math.exp(-dt * 4)); s.root.position.y = s.hover + (parked ? 0 : Math.sin(t * 3) * 0.06); }
     }
     for (const [id, q] of this.walkers) if (!keep.has(id)) { this.scene.remove(q.root); this.walkers.delete(id); }
     for (const s of this.machines.values()) s.person?.animate(t, false, true);
+  }
+  /** Lets a helper walk every metre of its way at an even speed, along the same corners as on the server. */
+  private stroll(q: Trail | undefined, h: Helper, dt: number): Trail {
+    const way = h.way ?? [];
+    if (!q) return { x: h.x, z: h.z, yaw: 0, todo: [], way, hx: h.x, hz: h.z, speed: 0 };
+    if (q.hx !== h.x || q.hz !== h.z) {
+      // Corners that are gone from its way were passed since the last news.
+      const n = q.way.length - way.length, passed = n > 0 && JSON.stringify(q.way.slice(n)) === JSON.stringify(way) ? q.way.slice(0, n) : [];
+      if (q.todo.length > 40) q.todo = [];
+      q.todo.push(...passed, [h.x, h.z]); q.hx = h.x; q.hz = h.z;
+      let len = 0, x = q.x, z = q.z; for (const p of q.todo) { len += Math.hypot(p[0] - x, p[1] - z); [x, z] = p; } q.speed = len / NEWS;
+    }
+    q.way = way;
+    for (let far = q.speed * dt; q.todo.length && far > 0;) {
+      const [x, z] = q.todo[0], dist = Math.hypot(x - q.x, z - q.z); if (dist > 0.01) q.yaw = Math.atan2(x - q.x, z - q.z);
+      if (dist > far) { q.x += (x - q.x) * far / dist; q.z += (z - q.z) * far / dist; break; }
+      q.x = x; q.z = z; far -= dist; q.todo.shift();
+    }
+    return q;
   }
   private now = 0;
   /** Seen from behind, to look at your own robot. */
