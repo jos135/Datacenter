@@ -5,7 +5,8 @@ import { apply, cableLength, reach, Refused, route } from '../shared/commands.ts
 import { applyPatch, Differ } from '../shared/diff.ts';
 import { exampleWorld } from '../shared/example.ts';
 import { newWorld, tick } from '../shared/sim.ts';
-import { TRAY, trayLength } from '../shared/trays.ts';
+import { DEFS, RACK_TOP } from '../shared/catalog.ts';
+import { dropPos, TRAY, trayLength } from '../shared/trays.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 
 const me: Player = { id: 'a', name: 'Ann', color: '#ffffff', face: 0, x: 0, z: 0, yaw: 0, pitch: 0, coffee: 0 };
@@ -57,4 +58,9 @@ test('friends see new and removed trays, and trays stay after moving to a bigger
 });
 test('the core does not fit under a tray, and no tray goes through it', () => {
   const w = newWorld('T'); w.level = 12; w.location = 3; w.money = 1e9; tray(w, -5, 0, 5, 0); assert.throws(() => put(w, 'core', 0, 1), Refused); put(w, 'core', 0, 8); assert.throws(() => tray(w, -5, 8, 5, 8), Refused); put(w, 'rack1', 0, 0);
+});
+test('cables from a tray end on the roof of every rack, whichever way it faces', () => {
+  for (const { id } of DEFS.filter(d => d.role === 'rack')) for (const r of [0, 1, 2, 3]) for (const kind of ['power', 'coolant', 'network'] as const) {
+    const p = dropPos({ kind: id, x: 3, z: 4, r }, kind, 0); assert.ok(p.y >= RACK_TOP && p.y < RACK_TOP + 0.06, id); assert.ok(Math.abs(p.x - 3) < 0.36 && Math.abs(p.z - 4) < 0.36);
+  }
 });

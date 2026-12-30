@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BAYS, DEF, PART } from '../../../shared/catalog.ts';
+import { BAYS, DEF, PART, RACK_TOP } from '../../../shared/catalog.ts';
 import type { Machine } from '../../../shared/types.ts';
 import { decor, isDecor } from './decor';
 import { device } from './devices';
@@ -8,7 +8,7 @@ import { led, M, rotor, std } from './materials';
 import { box, cyl, decal, mesh, screen, type Draw, type V3 } from './shapes';
 
 type Slot = 'gpu' | 'ram' | 'cpu' | 'disk' | 'psu' | 'empty';
-const D = 0.95, W = 0.72, H = 2.0, SLOT = 0.215;
+const D = 0.95, W = 0.72, H = RACK_TOP, SLOT = 0.215;
 const slotArt: Record<string, Slot> = { card: 'gpu', cpu: 'cpu', ram: 'ram', disk: 'disk', psu: 'psu' };
 export const modeColor: Record<string, string> = { build: '#3fd8ff', rent: '#ffb02e', mine: '#a87bff', train: '#42f08a', ai: '#ff5fae', off: '#74818d' };
 const modeGlow: Record<string, THREE.Material> = { build: M.cyan, rent: M.amber, mine: M.violet, train: M.green, ai: M.pink, off: M.off };
@@ -72,6 +72,8 @@ export function rack(m: Machine, number: number, on: boolean) {
   g.add(box(W - 0.05, H - 0.14, 0.02, M.dark, [0, H / 2, -D / 2 + 0.02], 0.004));
   m.slots!.forEach((part, i) => { const u = slotUnit(part ? slotArt[BAYS[i]] : 'empty', light, part ? Number(part[1]) - 1 : 0); u.position.set(0, H - 0.2 - i * SLOT, D / 2 - 0.05); g.add(u); });
   const back = box(W - 0.04, 0.24, 0.06, M.black, [0, H + 0.125, D / 2 - 0.088], 0.02); back.rotation.x = -0.12; g.add(back);
+  // The inlets on the roof, for cables that come down from a tray.
+  g.add(box(W - 0.12, 0.024, 0.16, M.dark, [0, H + 0.01, -0.15], 0.004));
   for (const [x, c] of [[0.22, M.yellow], [0, M.steel], [-0.22, M.white]] as const) g.add(box(0.07, 0.07, 0.03, c, [x, 0.1, D / 2 - 0.005], 0.01));
   return g;
 }
