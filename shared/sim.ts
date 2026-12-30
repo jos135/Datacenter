@@ -7,6 +7,7 @@ import { fx, knows } from './research.ts';
 import { boost, HEAT, onLaunch, onUpdate, tickMarket } from './market.ts';
 import { houseName, labNeed, newLab, tickLab } from './lab.ts';
 import { newSwarm, ROCKETS, SAT, tickSwarm } from './orbit.ts';
+import { standAt, walkers } from './walk.ts';
 import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
 export type Emit = (e: GameEvent) => void;
@@ -169,17 +170,19 @@ export const projectSpeed = (w: World) => (1 + 0.06 * Math.min(8, staff(w, 'deve
 function helpers(w: World, dt: number, emit: Emit) {
   const homes = w.machines.filter(m => m.worker?.role === 'technician' || m.worker?.role === 'drone');
   w.helpers = w.helpers.filter(h => homes.some(m => m.id === h.id));
-  for (const m of homes) if (!w.helpers.some(h => h.id === m.id)) w.helpers.push({ id: m.id, x: m.x, z: m.z + 0.7, job: null, wait: 0 });
-  for (const h of w.helpers) {
-    const home = homes.find(m => m.id === h.id)!, drone = home.worker!.role === 'drone';
-    let job = h.job === null ? undefined : w.machines.find(m => m.id === h.job && m.fault);
-    if (!job) {
-      job = w.machines.find(m => m.fault && m.fault.age > (drone ? 4 : 10) * fx(w, 'shift', 0) && !w.helpers.some(o => o !== h && o.job === m.id));
-      h.job = job?.id ?? null; h.wait = 0;
-    }
-    const goal = job ?? home, tx = goal.x, tz = goal.z + (job ? DEF[job.kind].d / 2 + 0.5 : 0.7), dx = tx - h.x, dz = tz - h.z, dist = Math.hypot(dx, dz);
-    if (dist > 0.15) { const s = Math.min(1, (drone ? 4.5 : 1.9) * fx(w, 'robots', 2) * dt / dist); h.x = r2(h.x + dx * s); h.z = r2(h.z + dz * s); if (dist * (1 - s) > 0.15 && s < 0.02) h.x = tx; }
-    else if (job) { h.wait += dt; if (h.wait >= (drone ? 2 : 4) * fx(w, 'shift', 0.5)) { h.wait = 0; repairStep(w, job, emit, home.worker!.name); } }
+  for (const m of homes) if (!w.helpers.some(h => h.id === m.id)) { const [x, z] = m.worker!.role === 'drone' ? [m.x, m.z] : standAt(w, m); w.helpers.push({ id: m.id, x, z, job: null, wait: 0 }); }
+  if (!w.helpers.length) return;
+  const team = w.helpers.map(h => { const home = homes.find(m => m.id === h.id)!; return { h, home, drone: home.worker!.role === 'drone' }; }), walk = walkers(w);
+  for (const { h } of team) if (h.job !== null && !w.machines.some(m => m.id === h.job && m.fault)) { h.job = null; h.wait = 0; }
+  // Whoever is closest takes the job, now that everybody has to walk there.
+  for (const m of w.machines) if (m.fault && !w.helpers.some(h => h.job === m.id)) {
+    const free = team.filter(q => q.h.job === null && m.fault!.age > (q.drone ? 4 : 10) * fx(w, 'shift', 0)), far = (q: typeof free[0]) => Math.hypot(q.h.x - m.x, q.h.z - m.z) / (q.drone ? 4.5 : 1.9);
+    if (free.length) free.reduce((a, b) => (far(b) < far(a) ? b : a)).h.job = m.id;
+  }
+  for (const { h, home, drone } of team) {
+    const job = h.job === null ? undefined : w.machines.find(m => m.id === h.job && m.fault);
+    if (!walk(h, job ?? home, drone && !job, drone, (drone ? 4.5 : 1.9) * fx(w, 'robots', 2) * dt) || !job) continue;
+    h.wait += dt; if (h.wait >= (drone ? 2 : 4) * fx(w, 'shift', 0.5)) { h.wait = 0; repairStep(w, job, emit, home.worker!.name); }
   }
 }
 
