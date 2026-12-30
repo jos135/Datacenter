@@ -1,5 +1,5 @@
 // Cable trays under the ceiling. Trays run square to the walls on a half metre grid, and join wherever they meet.
-import { DEF, PLACES, portPos } from './catalog.ts';
+import { DEF, PLACES, portPos, RACK_TOP } from './catalog.ts';
 import { fx } from './research.ts';
 import type { Cable, CableKind, Machine, Tray, Vec2, World } from './types.ts';
 
@@ -13,7 +13,7 @@ export const trayLength = (t: Pick<Tray, 'a' | 'b'>) => Math.abs(t.b[0] - t.a[0]
 /** Where a cable leaves a machine on its way up. Racks take it in at the top. At splitters and combiners the cables first gather at one end (`via` is the bend in front of the socket), so that they don't hang in front of the racks. */
 export function dropPos(m: Pick<Machine, 'kind' | 'x' | 'z' | 'r'>, kind: CableKind, port: number): { x: number; y: number; z: number; via: Vec2 } {
   const p = portPos(m, kind, port), d = DEF[m.kind], a = m.r * Math.PI / 2, s = Math.round(Math.sin(a)), c = Math.round(Math.cos(a));
-  if (d.role === 'rack') { const back = d.d / 2 + 0.12, x = p.x - s * back, z = p.z - c * back; return { x, y: d.h, z, via: [x, z] }; }
+  if (d.role === 'rack') { const back = d.d / 2 + 0.12, x = p.x - s * back, z = p.z - c * back; return { x, y: RACK_TOP + 0.05, z, via: [x, z] }; }
   if (d.role !== 'hub' && d.role !== 'mix') return { x: p.ox, y: p.y, z: p.oz, via: [p.ox, p.oz] };
   const back = d.ins ?? d.ports / 2, i = port < back ? port : port - back, out = (i % 5) * 0.045, up = Math.floor(i / 5) * 0.045, dx = Math.sign(p.ox - p.x), dz = Math.sign(p.oz - p.z);
   // Along the machine to its end, in lanes next to each other.

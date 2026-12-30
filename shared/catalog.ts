@@ -173,6 +173,8 @@ export const CORE = [
 
 // ---------- Geometry shared by the rules and the 3D view ----------
 export const size = (d: Def, r: number): [number, number] => (r % 2 ? [d.d, d.w] : [d.w, d.d]);
+/** The roof of a rack. Its `h` is higher, because the screen stands on top. */
+export const RACK_TOP = 2;
 export interface PortPos { x: number; y: number; z: number; ox: number; oz: number }
 /** Where a cable plugs in: the socket itself, and the floor point just in front of it. */
 export function portPos(mc: Pick<Machine, 'kind' | 'x' | 'z' | 'r'>, kind: CableKind, port: number): PortPos {
