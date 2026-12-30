@@ -74,3 +74,8 @@ test('a save from before the lab still loads, with everything in it', () => {
   assert.equal(JSON.stringify([w.machines, w.products, w.money, w.model]), keep); apply(w, player(), { c: 'labStart', type: 'chat', size: 0, data: 'web' }, quiet); tick(w, 1, quiet);
   const again = readWorld(JSON.stringify(w)); assert.deepEqual(again.lab, JSON.parse(JSON.stringify(w.lab)));
 });
+test('models can be named and renamed', () => {
+  const { w, go } = company(); go({ c: 'labStart', type: 'chat', size: 0, data: 'web', name: '  Our \n bot ' }); assert.equal(w.lab.run!.name, 'Our bot'); go({ c: 'labName', id: 0, name: 'x'.repeat(99) }, 'Bob'); assert.equal(w.lab.run!.name.length, 24); assert.deepEqual(w.lab.run!.by, ['Ann']);
+  w.lab.models = [{ id: 80, name: 'M', type: 'chat', size: 0, score: 50 }]; go({ c: 'labName', id: 80, name: 'Steve' }); assert.equal(w.lab.models[0].name, 'Steve');
+  for (const [id, name] of [[80, '  '], [81, 'A'], [-1, 'A']] as const) assert.throws(() => go({ c: 'labName', id, name }), Refused); w.level = 8; go({ c: 'labName', id: -1, name: 'Big Steve' }); assert.equal(readWorld(JSON.stringify(w)).model.name, 'Big Steve');
+});

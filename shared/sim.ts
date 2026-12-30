@@ -3,7 +3,7 @@ import { goalsDone, LEVELS } from './campaign.ts';
 import { andList, CRISES, slowdown, spiritBoost, stat, tickCrew, together } from './crew.ts';
 import { fx, knows } from './research.ts';
 import { boost, HEAT, onLaunch, onUpdate, tickMarket } from './market.ts';
-import { labNeed, newLab, tickLab } from './lab.ts';
+import { houseName, labNeed, newLab, tickLab } from './lab.ts';
 import { newSwarm, ROCKETS, SAT, tickSwarm } from './orbit.ts';
 import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
@@ -226,7 +226,7 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   }
   if (pool.train > 0 && w.level >= 8) {
     w.model.done += pool.train * dt - trained;
-    if (w.model.done >= modelWork(w.model.gen)) { w.model.done = 0; w.model.gen++; emit({ type: 'good', text: `House model ${w.model.gen} is trained. Products now score higher.`, sound: 'level' }); }
+    if (w.model.done >= modelWork(w.model.gen)) { w.model.done = 0; w.model.gen++; emit({ type: 'good', text: `${houseName(w)}: generation ${w.model.gen} is trained. Products now score higher.`, sound: 'level' }); }
   }
 
   w.trend.left -= dt;

@@ -46,7 +46,7 @@ const place = () => `${open!.name} ${open!.id} ${open!.name === 'board' ? choice
 addEventListener('resize', () => { if (open && game.world) fit($('panel'), place()); if (!$('start').hidden) fitStart($('start')); });
 const orbitMode = (on: boolean) => { view.showOrbit(on); document.body.classList.toggle('orbit', on); };
 const ui: Ui = {
-  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; refit(); open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
+  open(name, id = 0) { choice.sell = choice.cancel = 0; choice.naming = null; shown = ''; refit(); open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
   close() { if (!open) return; open = null; orbitMode(false); shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
   isOpen: () => !!open || !$('chatform').hidden || !$('start').hidden,
   chat() { controls.keys.clear(); controls.unlock(); $('chatform').hidden = false; $('chattext').focus(); },
@@ -64,7 +64,9 @@ const todo: Record<string, (a: string) => void> = {
   develop: () => { cmd({ c: 'develop', plan: choice.plan }); choice.plan = { ...choice.plan, mix: [...choice.plan.mix], name: '' }; choice.typed = false; (document.activeElement as HTMLElement | null)?.blur(); },
   cancel: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'cancel', id }); choice.cancel = 0; } else choice.cancel = id; },
   retire: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'retire', id }); choice.cancel = 0; } else choice.cancel = id; },
-  lab: a => { Object.assign(choice.lab, JSON.parse(a)); }, labFor: a => { choice.labFor = Number(a); }, labStop: () => { if (choice.cancel === -1) { cmd({ c: 'labStop' }); choice.cancel = 0; } else choice.cancel = -1; },
+  lab: a => { Object.assign(choice.lab, JSON.parse(a)); }, labStart: () => { cmd({ c: 'labStart', ...choice.lab, name: choice.labName }); choice.labName = ''; (document.activeElement as HTMLElement | null)?.blur(); },
+  naming: a => { const q = a ? JSON.parse(a) as { id: number; name: string } : null; choice.naming = q ? q.id : null; choice.newName = q?.name ?? ''; if (q) { draw(true); const i = document.querySelector<HTMLInputElement>('#mname'); i?.focus(); i?.select(); } },
+  labName: () => { if (choice.naming !== null && choice.newName.trim()) cmd({ c: 'labName', id: choice.naming, name: choice.newName }); choice.naming = null; }, labFor: a => { choice.labFor = Number(a); }, labStop: () => { if (choice.cancel === -1) { cmd({ c: 'labStop' }); choice.cancel = 0; } else choice.cancel = -1; },
   menuTab: a => { choice.menu = a; }, guide: () => { choice.guide = !choice.guide; store.set('g2g-guide', choice.guide ? '1' : '0'); hud(); }, leave: () => leave(),
 };
 document.addEventListener('click', e => {
@@ -75,7 +77,8 @@ document.addEventListener('click', e => {
 addEventListener('keydown', e => { if (/^Digit[123]$/.test(e.code) && open && !e.repeat && !(e.target instanceof HTMLInputElement)) document.querySelectorAll<HTMLElement>('#panel .answers button')[Number(e.code.at(-1)) - 1]?.click(); });
 $('panel').addEventListener('pointerdown', e => { pressing = true; if (e.target === $('panel')) ui.close(); });
 addEventListener('pointerup', () => { pressing = false; }); addEventListener('pointercancel', () => { pressing = false; });
-$('panel').addEventListener('input', e => { if ((e.target as HTMLElement).id === 'pname') { choice.plan.name = (e.target as HTMLInputElement).value; choice.typed = !!choice.plan.name; } });
+$('panel').addEventListener('input', e => { if ((e.target as HTMLElement).id === 'pname') { choice.plan.name = (e.target as HTMLInputElement).value; choice.typed = !!choice.plan.name; } if ((e.target as HTMLElement).id === 'lname') choice.labName = (e.target as HTMLInputElement).value; if ((e.target as HTMLElement).id === 'mname') choice.newName = (e.target as HTMLInputElement).value; });
+$('panel').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target as HTMLElement).id === 'mname') { todo.labName(''); draw(true); } });
 
 // ---------- Settings, in the main menu and while playing ----------
 function applyPrefs() { setVolume(); view.setFov(prefs.fov); $('fps').hidden = !prefs.fps; }

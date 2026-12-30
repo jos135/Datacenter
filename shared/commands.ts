@@ -2,7 +2,7 @@ import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, nextUp, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
 import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { acceptDeal } from './market.ts';
-import { labPick, labSell, labStart, labStop, labUse, SHARES } from './lab.ts';
+import { labName, labPick, labSell, labStart, labStop, labUse, SHARES } from './lab.ts';
 import { COUNTDOWN, MIND, ROCKETS, SWARM } from './orbit.ts';
 import { choosePerk, fx, study } from './research.ts';
 import { HATS } from './style.ts';
@@ -268,7 +268,8 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       m.worker = { role: c.role, name }; emit({ type: 'good', text: `${name} joins as ${ROLES[c.role].name.toLowerCase()}.`, sound: 'cash' });
       return;
     }
-    case 'labStart': { const why = labStart(w, c.type, c.size, c.data, me.name); if (why) no(why); emit({ type: 'toast', text: `${me.name} started training ${w.lab.run!.name}.`, sound: 'part' }); return; }
+    case 'labStart': { const why = labStart(w, c.type, c.size, c.data, me.name, c.name); if (why) no(why); emit({ type: 'toast', text: `${me.name} started training ${w.lab.run!.name}.`, sound: 'part' }); return; }
+    case 'labName': { const why = labName(w, c.id, c.name); if (why) no(why); return; }
     case 'labShare': w.lab.share = SHARES.find(q => q.v === c.share)?.v ?? no('Bad value.'); return;
     case 'labPick': { const why = labPick(w, c.card, c.pick, me.name, emit); if (why) no(why); return; }
     case 'labStop': { const why = labStop(w, emit); if (why) no(why); return; }
