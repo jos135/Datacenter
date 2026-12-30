@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEF, PART } from '../shared/catalog.ts';
 import { LEVELS } from '../shared/campaign.ts';
@@ -13,7 +13,7 @@ export function readWorld(text: string): World {
   const raw = JSON.parse(text) as World;
   if (!raw || raw.v !== 1 || !Array.isArray(raw.machines) || !Array.isArray(raw.cables)) throw new Error('Not a save file of this game.');
   const w = { ...newWorld(String(raw.name)), ...raw }, ids = new Set(w.machines.map(m => m.id));
-  if (!LEVELS[w.level - 1] || !Number.isFinite(w.money)) throw new Error('The save file is damaged.');
+  if (!LEVELS[w.level - 1] || (!Number.isFinite(w.money) && w.level < 13)) throw new Error('The save file is damaged.');
   if (w.machines.some(m => !DEF[m.kind] || m.slots?.some(s => s && !PART[s]))) throw new Error('The save file uses unknown machines or parts.');
   w.cables = w.cables.filter(c => ids.has(c.a) && (c.b === null || ids.has(c.b)));
   return carryOn(w);
@@ -43,7 +43,9 @@ export class Saves {
   private backups(id: string) { return readdirSync(join(this.dir, 'backups')).filter(f => f.startsWith(`${id}.`) && /^\d+\.json$/.test(f.slice(id.length + 1))).sort(); }
   save(id: string, w: World) {
     const tmp = `${this.file(id)}.tmp`;
-    writeFileSync(tmp, JSON.stringify(w)); renameSync(tmp, this.file(id));
+    // The new file is fully on the disk before it replaces the old one, so a power cut never leaves half a save.
+    const f = openSync(tmp, 'w'); try { writeFileSync(f, JSON.stringify(w)); fsyncSync(f); } finally { closeSync(f); }
+    renameSync(tmp, this.file(id));
   }
   backup(id: string) {
     if (!this.exists(id)) return;

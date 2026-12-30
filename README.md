@@ -33,6 +33,7 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | V | See your own robot |
 | B | Shop |
 | Tab | Mission Board: campaign, products, racks, expansion |
+| Esc | Menu with settings and controls, or close a window |
 
 ## Develop
 

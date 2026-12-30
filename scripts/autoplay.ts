@@ -10,10 +10,11 @@ import type { CableKind, Command, Kind, Machine, Mode, Player, World } from '../
 
 export function autoplay(seed = 1, maxHours = 14, log = false) {
   const w = newWorld('Auto', seed), me: Player = { id: 'a', name: 'Auto', color: '#ffffff', face: 0, x: 0, z: 0, yaw: 0, pitch: 0, coffee: 0 };
-  const times: number[] = []; let level = 1, win = false; const refused = new Map<string, number>();
+  const times: number[] = [], goals: { level: number; text: string; at: number }[] = [], reached = new Set<string>(); let level = 1, win = false; const refused = new Map<string, number>();
   const wait = (s: number) => {
     for (let t = 0; t < s && !win; t += 0.25) {
       tick(w, 0.25, e => { if (e.type === 'win') win = true; });
+      LEVELS[level - 1].goals.forEach((g, i) => { const k = `${level}.${i}`; if (!reached.has(k) && (w.level !== level || win || g.value(w) >= g.target)) { reached.add(k); goals.push({ level, text: g.text, at: w.clock }); } });
       if (w.level !== level || win) { times.push(w.clock); if (log) console.log(`level ${level} ${LEVELS[level - 1].name.padEnd(20)} done at ${(w.clock / 60).toFixed(0).padStart(4)} min | cash ${Math.round(w.money)} income ${Math.round(w.income)} costs ${Math.round(w.costs)} compute ${w.compute} racks ${w.machines.filter(m => m.slots).length}`); level = w.level; if (win) return; }
     }
   };
@@ -30,7 +31,7 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
   }
   const hub: Record<CableKind, string> = { power: 'hubp', coolant: 'hubc', network: 'hubn' };
   function connect(m: Machine, kind: CableKind) {
-    const net = netOf(kind), open = [...net].map(id => w.machines.find(q => q.id === id)!).filter(q => DEF[q.kind].role !== 'rack' && q.id !== m.id && freePort(w, q, kind) >= 0);
+    const net = netOf(kind), open = [...net].map(id => w.machines.find(q => q.id === id)!).filter(q => !['rack', 'mix'].includes(DEF[q.kind].role) && q.id !== m.id && freePort(w, q, kind) >= 0);
     if (!net.size || net.has(m.id)) return;
     const free = open.reduce((s, q) => s + DEF[q.kind].ports - w.cables.filter(c => c.kind === kind && (c.a === q.id || c.b === q.id)).length, 0);
     if (free <= 1 && DEF[m.kind].role !== 'hub') { const h = put(hub[kind]); if (h) { connect(h, kind); connect(m, kind); } return; }
@@ -126,6 +127,10 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     if (w.level >= 4 && w.location < 3 && PLACES[w.location + 1].level <= w.level) act({ c: 'expand' }, 5);
     const team = w.machines.filter(m => m.worker), want = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6][w.level] ?? 6;
     if (team.filter(m => m.worker!.role !== 'drone').length < want && w.money > 12000) { const d = put('desk'); if (d) act({ c: 'hire', id: d.id, role: (['technician', 'developer', 'marketer'] as const)[team.length % 3] }, 5); }
+    if (w.level === 6 && !w.machines.some(m => DEF[m.kind].role === 'mix')) {
+      const src: Machine[] = []; for (let i = 0; i < 2; i++) { const g = put('gen1'); if (g) src.push(g); }
+      if (src.length >= 2) { const x = put('mixp1'); if (x) for (const g of src.slice(0, 2)) if (act({ c: 'cstart', id: g.id, kind: 'power' }, 1) && !act({ c: 'cplug', id: x.id }, 5)) act({ c: 'cdrop' }, 0); if (x) connect(x, 'power'); }
+    }
     if (w.level >= 10 && !w.machines.some(m => m.kind === 'gen4') && w.location === 3 && w.money > 2.6e6) { const g = put('gen4'); if (g) connect(g, 'power'); }
     if (w.level === 11 && w.machines.filter(m => m.kind === 'dock').length < 2) put('dock');
     if (w.level >= 9 && !w.ai.open) act({ c: 'openAi' }, 2);
@@ -140,7 +145,7 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     if (w.level < 12 || w.projects.some(p => ['core', 'sat', 'mind'].includes(p.type))) grow();
     wait(3);
   }
-  return { w: w as World, times, win, refused, done: goalsDone(w) };
+  return { w: w as World, times, goals, win, refused, done: goalsDone(w) };
 }
 
 if (process.argv[1]?.endsWith('autoplay.ts')) {

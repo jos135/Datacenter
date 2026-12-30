@@ -11,6 +11,7 @@ import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, rackSpec, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 import { guide, type Hint } from '../shared/guide.ts';
+import { advise } from '../shared/advice.ts';
 import { planUpgrades } from '../shared/upgrade.ts';
 import { COUNTDOWN, SAT, SWARM } from '../shared/orbit.ts';
 import { exampleFacts, exampleWorld } from '../shared/example.ts';
@@ -192,6 +193,16 @@ test('racks are upgraded in place, one or all, within the budget', () => {
   g.w.level = 12; g.w.money = 5000; g.go({ c: 'improve', id: g.rack.id }); assert.ok(g.w.money >= 0 && rackSpec(g.rack).out > was && !rackSpec(g.rack).missing);
   g.w.money = 1e9; g.go({ c: 'improve' }); assert.equal(g.rack.kind, 'rack7'); assert.deepEqual(g.rack.slots!.slice(0, 7), ['g6', 'g6', 'g6', 'g6', 'c4', 'r4', 'd3']); assert.equal(JSON.stringify(g.w.cables), cables); assert.throws(() => g.go({ c: 'improve' }), /no better/);
   const w = exampleWorld(); for (const m of w.machines) if (m.slots) { m.kind = 'rack1'; m.slots = ['g1', null, null, null, 'c1', 'r1', null, 'p1']; } w.money = 1e9; const t = performance.now(); assert.equal(planUpgrades(w, w.machines.filter(m => m.slots)).changes.length, 80); assert.ok(performance.now() - t < 400, `took ${performance.now() - t} ms`);
+});
+
+test('money stays a number at every level, and a broken save gets repaired', () => {
+  for (let level = 1; level <= LEVELS.length; level++) { const w = exampleWorld(); w.level = level; w.finished = true; w.rivals = []; w.deals = []; w.nextSurprise = 1; run(w, 400); assert.ok([w.money, w.income, w.earned, ...w.rivals.map(r => r.income), ...w.deals.map(d => d.reward)].every(Number.isFinite), `level ${level}`); }
+  const bad = JSON.parse(JSON.stringify({ ...exampleWorld(), money: NaN, earned: NaN, rivals: [{ income: NaN, beaten: false }] })), w = readWorld(JSON.stringify(bad)); assert.ok(w.money >= 2e7); run(w, 5); assert.ok(Number.isFinite(w.money) && w.rivals.every(r => Number.isFinite(r.income)));
+});
+
+test('tips point at what holds the company back', () => {
+  const g = garage(); run(g.w, 1); assert.match(advise(g.w)!.text, /power/); g.wire(g.gen.id, 'power'); g.wire(g.cool.id, 'coolant'); g.wire(g.net.id, 'network'); run(g.w, 1); assert.match(advise(g.w)!.text, /Nothing is being built/);
+  g.rack.slots = ['g6', 'g6', 'g6', 'g6', 'c1', 'r1', null, 'p4']; run(g.w, 1); assert.match(advise(g.w)!.text, /% of the power.*Add a generator/);
 });
 
 test('patches bring a copy exactly up to date', () => {

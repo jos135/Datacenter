@@ -9,6 +9,8 @@ const running = (w: World) => w.machines.filter(m => m.s?.on && DEF[m.kind].role
 const has = (w: World, k: string) => w.machines.filter(m => m.kind === k).length;
 const launches = (w: World) => w.counts.launches.app + w.counts.launches.game + w.counts.launches.saas;
 const goal = (text: string, target: number, value: Goal['value'], hint: string, money = false): Goal => ({ text, target, value, hint, money });
+/** Combiners that join two or more running sources. */
+const joined = (w: World) => w.machines.filter(m => DEF[m.kind].role === 'mix' && w.cables.filter(c => c.b !== null && (c.a === m.id || c.b === m.id) && DEF[w.machines.find(q => q.id === (c.a === m.id ? c.b : c.a))?.kind ?? '']?.role === 'source').length >= 2).length;
 const move = (i: number) => goal(`Move to the ${PLACES[i].name.toLowerCase()}`, 1, w => (w.location >= i ? 1 : 0), 'Open the Mission Board, then Expand.');
 const racksUp = (n: number) => goal(`Run ${n} racks at once`, n, running, 'Every rack needs parts, power, cooling and network.');
 const compute = (n: number) => goal(`Reach ${n.toLocaleString('en-US')} compute`, n, w => w.compute, 'Add racks and better cards. A combiner joins several generators or chillers into one strong line.');
@@ -42,10 +44,12 @@ export const LEVELS: Level[] = [
   ] },
   { name: 'Always On', chapter: 'The warehouse', reward: 90000, story: 'The first big customer has one demand: it must never go down.', goals: [
     goal('Run 4 racks for 5 minutes without a long outage', 300, w => w.counts.streak, 'Repair every fault within a minute. A technician helps.'),
-    goal('Earn $15,000 a minute', 15000, w => w.income, 'Large products and rental add up.', true),
+    goal('Join two generators or chillers with a combiner', 1, joined, 'Buy a power or coolant combiner. Connect both machines to it with C, then lead one cable on to your racks.'),
+    goal('Run 8 racks at once', 8, running, 'You need them in the data hall anyway. Upgrade old racks with U.'),
+    goal('Earn $18,000 a minute', 18000, w => w.income, 'Large products and rental add up.', true),
   ] },
   { name: 'Going Big', chapter: 'The data hall', reward: 250000, story: 'Investors walk through the aisles and nod. There is a real hall with your name on it.', goals: [
-    move(2), racksUp(10), compute(4000),
+    move(2), racksUp(10), compute(3500),
     goal('Launch a huge product', 1, w => (w.counts.biggest >= 3 ? 1 : 0), 'It takes a lot of computing power.'),
   ] },
   { name: 'A Mind of Its Own', chapter: 'The data hall', reward: 600000, story: 'What if the racks could think along? The model lab opens.', goals: [
@@ -54,7 +58,9 @@ export const LEVELS: Level[] = [
   ] },
   { name: 'Everyone Uses It', chapter: 'The data hall', reward: 2500000, story: 'Your model answers homework, love letters and tax forms. All at once.', goals: [
     goal('Serve 30,000 AI users', 30000, w => w.ai.users, 'Open the AI platform and set racks to it. A better model attracts more people.'),
-    goal('Earn $18 million in total', 1.8e7, w => w.earned, 'Every business counts.', true),
+    goal('Train the second AI model', 2, w => w.model.gen, 'Set more racks to Training. Every new model attracts more users.'),
+    compute(30000),
+    goal('Earn $9 million in total', 9e6, w => w.earned, 'Every business counts. The campus is next, so keep some money.', true),
   ] },
   { name: 'The Campus', chapter: 'The campus', reward: 6000000, story: 'A field, a fence and a permit for a very small reactor.', goals: [
     move(3), goal('Start a pocket reactor', 1, w => has(w, 'gen4'), 'You find it in the shop under Power.'),
@@ -63,7 +69,7 @@ export const LEVELS: Level[] = [
   ] },
   { name: 'Autopilot', chapter: 'The campus', reward: 12000000, story: 'You drink coffee. The company runs. It feels strange.', goals: [
     goal('Have 5 employees and 2 drones', 7, w => Math.min(5, w.machines.filter(m => m.worker && m.worker.role !== 'drone').length) + Math.min(2, has(w, 'dock')), 'Desks and drone docks are in the shop under Team.'),
-    racksUp(28), compute(220000), goal('Train the third AI model', 3, w => w.model.gen, 'Set more racks to Training.'),
+    racksUp(28), compute(150000), goal('Train the third AI model', 3, w => w.model.gen, 'Set more racks to Training.'),
   ] },
   { name: 'Gigawatt', chapter: 'The campus', reward: 15000000, story: 'It started with one rack in a garage. Now light up the sky.', goals: [
     goal('Place the Gigawatt Core', 1, w => has(w, 'core'), 'It needs a lot of floor space.'),
@@ -77,6 +83,7 @@ export const LEVELS: Level[] = [
     goal('Have 240 satellites in orbit', 240, w => w.swarm.sats, 'The Heron carries 60 at once. Every satellite adds computing power and income.'),
   ] },
   { name: 'The Swarm', chapter: 'The sky', reward: 0, story: 'One satellite is a machine. A thousand of them could be something else.', goals: [
+    goal('Have 600 satellites in orbit', 600, w => w.swarm.sats, 'You are halfway. Satellites also help to build the next rocket.'),
     goal(`Complete the swarm of ${SWARM.toLocaleString('en-US')} satellites`, SWARM, w => w.swarm.sats, 'The Albatross carries 240 at once.'),
     goal('Wake the swarm', 1, w => (w.swarm.awake ? 1 : 0), 'When every orbit is full, connect them all in the orbit view.'),
   ] },

@@ -1,7 +1,5 @@
 import { audio } from './sound';
-import { store } from './net';
-export let musicOn = store.get('g2g-music') !== '0';
-export const setMusic = (on: boolean) => { musicOn = on; store.set('g2g-music', on ? '1' : '0'); };
+import { prefs } from './prefs';
 
 /** Slow, warm music that is made up while you play. It follows the time of day, and pushes a little during a crisis. */
 const CHORDS = [[0, 4, 7, 11], [9, 12, 16, 19], [5, 9, 12, 16], [7, 11, 14, 17], [4, 7, 11, 14], [9, 12, 16, 21], [2, 5, 9, 12], [7, 11, 14, 21]], SCALE = [0, 2, 4, 7, 9, 12, 14, 16];
@@ -10,8 +8,8 @@ const hz = (n: number) => 440 * 2 ** ((n - 69) / 12);
 export function music(night: boolean, tense: boolean) {
   const a = audio(); if (!a) return; const { ctx, out } = a;
   if (!gain) { gain = ctx.createGain(); gain.gain.value = 0; const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 1900; gain.connect(soft); soft.connect(out); }
-  gain.gain.setTargetAtTime(musicOn ? 0.34 : 0, ctx.currentTime, 0.6);
-  if (!musicOn) { next = 0; return; }
+  gain.gain.setTargetAtTime(prefs.music / 100 * 0.17, ctx.currentTime, 0.6);
+  if (!prefs.music) { next = 0; return; }
   if (next < ctx.currentTime) next = ctx.currentTime + 0.1;
   const step = tense ? 0.27 : night ? 0.4 : 0.34, root = night ? 55 : 60;
   const tone = (n: number, at: number, len: number, vol: number, type: OscillatorType = 'triangle') => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = hz(n); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + Math.min(0.05, len / 4)); g.gain.exponentialRampToValueAtTime(0.0004, at + len); o.connect(g); g.connect(gain!); o.start(at); o.stop(at + len + 0.05); };

@@ -56,6 +56,7 @@ export class View {
     this.composer.addPass(this.ao); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass()); this.composer.addPass(new SMAAPass());
     addEventListener('resize', () => this.resize()); this.quality(this.high);
   }
+  setFov(n: number) { this.camera.fov = n; this.camera.updateProjectionMatrix(); }
   quality(high: boolean) { this.high = high; store.set('g2g-quality', high ? 'high' : 'low'); this.resize(); }
   private resize() {
     const ratio = Math.min(devicePixelRatio, this.high ? 1.5 : 1) * (Number(store.get('g2g-scale')) || 1);

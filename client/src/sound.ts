@@ -1,21 +1,21 @@
-import { store } from './net';
+import { prefs } from './prefs';
 let ctx: AudioContext | null = null, out: GainNode | null = null, hum: GainNode | null = null;
-export let muted = store.get('g2g-muted') === '1';
 
 /** All sounds are made here, there are no sound files. Browsers allow sound only after a click. */
 export function wake() {
   if (ctx) { void ctx.resume().catch(() => {}); return; }
   try { ctx = new AudioContext(); } catch { return; }
-  out = ctx.createGain(); out.gain.value = muted ? 0 : 0.5; out.connect(ctx.destination);
+  out = ctx.createGain(); out.gain.value = prefs.sound / 200; out.connect(ctx.destination);
   hum = ctx.createGain(); hum.gain.value = 0;
   const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 220;
   for (const [f, type] of [[55, 'sawtooth'], [110.6, 'triangle'], [82.7, 'sine']] as const) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.connect(low); o.start(); }
   low.connect(hum); hum.connect(out);
 }
 export const setHum = (racks: number) => { if (ctx && hum) hum.gain.setTargetAtTime(Math.min(0.05, racks * 0.006), ctx.currentTime, 1); };
-export function setMuted(m: boolean) { muted = m; store.set('g2g-muted', m ? '1' : '0'); if (out && ctx) out.gain.setTargetAtTime(m ? 0 : 0.5, ctx.currentTime, 0.05); }
+/** Uses the volume from the settings. */
+export function setVolume() { if (out && ctx) out.gain.setTargetAtTime(prefs.sound / 200, ctx.currentTime, 0.05); }
 
-export const audio = () => (ctx && out && ctx.state === 'running' ? { ctx, out } : null);
+export const audio = () => (ctx && ctx.state === 'running' ? { ctx, out: ctx.destination } : null);
 function note(f: number, at: number, len: number, type: OscillatorType = 'sine', vol = 0.2, to = f) {
   if (!ctx || !out) return;
   const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + at;
@@ -40,4 +40,4 @@ const bank: Record<string, () => void> = {
   coffee: () => { for (let i = 0; i < 6; i++) note(180 + i * 25, i * 0.09, 0.08, 'sine', 0.2); note(1300, 0.6, 0.3, 'sine', 0.12); },
   no: () => note(190, 0, 0.16, 'square', 0.08, 140), mark: () => { note(990, 0, 0.12, 'sine', 0.2); note(1320, 0.1, 0.16, 'sine', 0.2); }, click: () => note(700, 0, 0.03, 'square', 0.04), turn: () => note(420, 0, 0.08, 'triangle', 0.2, 260),
 };
-export const play = (name?: string) => { if (name && !muted) bank[name]?.(); };
+export const play = (name?: string) => { if (name && prefs.sound) bank[name]?.(); };

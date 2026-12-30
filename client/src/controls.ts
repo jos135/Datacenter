@@ -4,6 +4,7 @@ import { cableLength, costOf, freePort, placeProblem, route } from '../../shared
 import { repairSteps } from '../../shared/sim.ts';
 import { fx } from '../../shared/research.ts';
 import { planUpgrades } from '../../shared/upgrade.ts';
+import { prefs } from './prefs';
 import { EMOTES } from '../../shared/style.ts';
 import { CARRY_DISCOUNT, CRISES } from '../../shared/crew.ts';
 import type { Cable, CableKind, Crate, Machine } from '../../shared/types.ts';
@@ -40,13 +41,18 @@ export class Controls {
     const up = (e: PointerEvent) => { const d = this.drag; this.drag = null; if (d && d.far < 6 && e.type === 'pointerup') { if (!this.placing && !held() && e.button === 0) this.lock(); else this.press(e.button); } };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', e => { if (this.placing && Math.abs(e.deltaY) > 2) this.rotate(Math.sign(e.deltaY)); }, { passive: true });
-    document.addEventListener('pointerlockchange', () => { this.swallow = performance.now() + 60; });
+    document.addEventListener('pointerlockchange', () => {
+      this.swallow = performance.now() + 60;
+      // Escape lets go of the mouse. The browser keeps that key for itself, so the menu opens here.
+      if (this.locked) this.wasLocked = true; else if (this.wasLocked) { this.wasLocked = false; if (game.world && !this.ui.isOpen() && !this.freed) { if (this.placing) this.placing = null; this.ui.open('menu'); } this.freed = false; }
+    });
   }
   get locked() { return document.pointerLockElement === this.view.canvas; }
   /** Holds the mouse, so that it turns the view. Dragging works too if the browser refuses. */
   lock() { if (this.locked || !game.world || this.ui.isOpen()) return; try { const p = this.view.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* dragging still works */ } }
-  unlock() { if (this.locked) document.exitPointerLock(); }
-  private turn(dx: number, dy: number, k: number) { if (this.ui.isOpen()) return; this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.45, 1.45); }
+  private wasLocked = false; private freed = false;
+  unlock() { if (this.locked) { this.freed = true; document.exitPointerLock(); } }
+  private turn(dx: number, dy: number, k: number) { if (this.ui.isOpen()) return; k *= prefs.mouse / 100; if (prefs.flip) dy = -dy; this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.45, 1.45); }
   private rotate(n: number) { if (this.placing) { this.placing.r = (this.placing.r + n + 4) % 4; play('turn'); } }
 
   start(kind: string, id?: number) { const m = id === undefined ? undefined : game.world?.machines.find(q => q.id === id); this.placing = { kind, id, r: m?.r ?? this.facing(), x: 0, z: 0, why: '', carry: this.carry && id === undefined && this.canCarry(kind) }; this.ui.close(); this.view.canvas.focus(); this.lock(); }
@@ -100,7 +106,7 @@ export class Controls {
   private key(e: KeyboardEvent) {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     if (!game.world) return;
-    if (e.code === 'Escape') { if (this.ui.isOpen()) this.ui.close(); else if (this.placing) this.placing = null; return; }
+    if (e.code === 'Escape') { if (this.ui.isOpen()) this.ui.close(); else if (this.placing) this.placing = null; else this.ui.open('menu'); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     wake();
     if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('board'); } return; }

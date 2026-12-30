@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import WebSocket from 'ws';
 import { LIMITS, start } from '../server/app.ts';
 import { applyPatch } from '../shared/diff.ts';
+import { tick } from '../shared/sim.ts';
 import type { World } from '../shared/types.ts';
 
 const look = (name: string) => ({ name, color: '#2f9be8', face: 0 });
@@ -78,4 +79,33 @@ test('floods from one visitor are refused, while others can still play', async (
 
 test('a new company can start as a full campus', async () => {
   const s = await setup(), a = new Client(s.url); await a.enter({ create: 'Big One', example: true, look: look('Ann') }); assert.equal(a.world.name, 'Big One'); assert.equal(a.world.location, 3); assert.ok(a.world.machines.length > 100); await s.app.stop();
+});
+
+test('after a lost connection a player gets the old seat back, even in a full company', async () => {
+  const s = await setup(), key = (n: number) => String(n).repeat(32), all = [0, 1, 2, 3].map(() => new Client(s.url));
+  await all[0].enter({ create: 'Drop', key: key(0), look: look('P0') }); for (const i of [1, 2, 3]) await all[i].enter({ id: 'drop', key: key(i), look: look(`P${i}`) });
+  // The server has not noticed yet that the old connection is dead.
+  const again = new Client(s.url); await again.enter({ id: 'drop', key: key(2), look: look('P2') }); const room = s.app.rooms.get('drop')!; assert.equal(room.seats.size, 4); assert.equal(room.players().filter(p => p.name === 'P2').length, 1); await s.app.stop();
+});
+
+test('a company that cannot be saved stays in memory until it can', async () => {
+  const s = await setup(), a = new Client(s.url); await a.enter({ create: 'Stuck', look: look('Ann') }); await a.until(() => a.world.clock > 0.3, 'time'); mkdirSync(join(s.saves, 'stuck.json.tmp')); const log = console.error; console.error = () => {};
+  a.ws.close(); await new Promise(r => setTimeout(r, 200)); console.error = log; assert.equal(s.app.rooms.size, 1); rmSync(join(s.saves, 'stuck.json.tmp'), { recursive: true }); await s.app.stop(); assert.ok(JSON.parse(readFileSync(join(s.saves, 'stuck.json'), 'utf8')).clock > 0);
+});
+
+test('four players in a long, busy session with dropped connections all see the same company', async () => {
+  const s = await setup(), make = () => new Client(s.url), all: Client[] = [], key = (n: number) => String(n).repeat(32);
+  for (let i = 0; i < 4; i++) { const c = make(); await c.enter(i ? { id: 'long', key: key(i), look: look(`P${i}`) } : { create: 'Long', example: true, key: key(i), look: look('P0') }); all.push(c); }
+  const room = s.app.rooms.get('long')!, w = room.world; let n = 1; const rnd = (k: number) => (n = (n * 48271) % 2147483647) % k;
+  for (let round = 0; round < 60; round++) {
+    for (const c of all) {
+      const m = w.machines[rnd(w.machines.length)];
+      const cmds: object[] = [{ c: 'move', id: m.id, x: rnd(40) - 20, z: rnd(28) - 14, r: rnd(4) }, { c: 'place', kind: ['rack1', 'gen1', 'hubp', 'desk'][rnd(4)], x: rnd(40) - 20, z: rnd(28) - 14, r: 0 }, { c: 'cstart', id: m.id, kind: ['power', 'coolant', 'network'][rnd(3)] }, { c: 'cplug', id: m.id }, { c: 'sell', id: m.id }, { c: 'improve', id: m.id }, { c: 'mode', id: m.id, mode: 'rent' }, { c: 'repair', id: m.id }];
+      c.send({ t: 'cmd', cmd: cmds[rnd(cmds.length)] }); c.send({ t: 'move', x: rnd(20) - 10, z: rnd(14) - 7, yaw: 0, pitch: 0 });
+    }
+    // Each round is also a minute of play for the company.
+    await new Promise(r => setTimeout(r, 25)); for (let t = 0; t < 120; t++) tick(w, 0.5, () => {}, room.players()); room.step(0.6);
+    if (round % 12 === 11) { const i = rnd(4); if (round % 24 === 11) all[i].ws.terminate(); const c = make(); await c.enter({ id: 'long', key: key(i), look: look(`P${i}`) }); all[i] = c; }
+  }
+  assert.equal(room.seats.size, 4); assert.ok(w.clock > 3600 && Number.isFinite(w.money)); room.step(0.6); room.step = () => {}; await new Promise(r => setTimeout(r, 300)); for (const c of all) assert.deepEqual(c.world, JSON.parse(JSON.stringify(w))); await s.app.stop();
 });

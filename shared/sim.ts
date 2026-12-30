@@ -167,7 +167,15 @@ function helpers(w: World, dt: number, emit: Emit) {
 }
 
 /** The campaign grew after some companies had already finished it. They simply go on with the next level. */
-export const carryOn = (w: World) => { if (w.finished && w.level < LEVELS.length) w.finished = false; return w; };
+export const carryOn = (w: World) => {
+  if (w.finished && w.level < LEVELS.length) w.finished = false;
+  // An older version lost count of the money from level 13 on. Such companies get a fair amount back.
+  const good = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
+  w.deals = w.deals.filter(d => good(d.reward)); if (w.rivals.some(r => !good(r.income))) w.rivals = [];
+  if (!good(w.earned)) w.earned = 1e8;
+  if (!good(w.money)) w.money = Math.max(2e7, 15 * (good(w.income) ? w.income : 0));
+  return w;
+};
 
 /** Moves the whole company forward by dt seconds. */
 export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
