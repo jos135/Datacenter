@@ -40,5 +40,5 @@ input{font:inherit;font-size:16px;color:var(--ink);background:#081421;border:1px
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
 .name{display:flex;gap:8px}.name input{flex:1;min-width:0}.name button{white-space:nowrap}
 .row .due{display:flex;gap:10px;align-items:center;margin-top:4px}.row .due .bar{flex:1;height:10px;margin:0;border-radius:5px}.row .due small{min-width:96px;text-align:right;font-variant-numeric:tabular-nums}.due.ready small,#work .due.ready span{color:var(--amber);font-weight:700}#work .due b{font-weight:500}#work .due.ready{border-color:var(--amber)}
-#crisis{position:fixed;left:50%;top:14px;transform:translateX(-50%);width:340px;border-color:var(--amber)}#crisis span{float:right;color:var(--amber);font-variant-numeric:tabular-nums}#crisis p{font-size:14px;color:var(--dim)}#crisis .bar{margin:8px 0 5px}
-#crisis:not([hidden])~#toasts{top:150px}
+#crisis{position:fixed;left:50%;top:66px;transform:translateX(-50%);width:340px;border-color:var(--amber)}#crisis span{float:right;color:var(--amber);font-variant-numeric:tabular-nums}#crisis p{font-size:14px;color:var(--dim)}#crisis .bar{margin:8px 0 5px}
+#crisis:not([hidden])~#toasts{top:200px}
