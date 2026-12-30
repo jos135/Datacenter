@@ -7,7 +7,7 @@ export function settings(high: boolean) {
 }
 const KEYS: [string, [string, string][]][] = [
   ['Move', [['W A S D', 'Walk'], ['Shift', 'Run'], ['Space', 'Jump, also onto low machines'], ['Mouse', 'Look around']]],
-  ['Build', [['B', 'Shop'], ['Click', 'Place, lay or plug in'], ['R', 'Turn a machine'], ['T', 'While placing: carry it yourself for 15% off'], ['G', 'Move a machine'], ['U', 'Upgrade the rack you look at'], ['E', 'Open, use, or hold to repair']]],
+  ['Build', [['B', 'Shop'], ['Click', 'Place, lay or plug in'], ['R', 'Turn a machine'], ['T', 'While placing: carry it yourself for 15% off'], ['G', 'Move a machine'], ['K', 'Copy a machine. Racks come with parts and cables'], ['U', 'Upgrade the rack you look at'], ['E', 'Open, use, or hold to repair']]],
   ['Cables', [['C', 'Pull, lay and connect a cable'], ['Q', 'Undo the last cable point'], ['X', 'Put a cable down, or remove one']]],
   ['Company', [['Tab', 'Mission Board'], ['L', 'AI lab, from level 2'], ['O', 'Orbit view, from level 13'], ['Esc', 'Menu, or close a window']]],
   ['Together', [['Enter', 'Chat'], ['F', 'Point something out'], ['H', 'High five'], ['4 5 6', 'Wave, dance or cheer'], ['V', 'See your own robot']]],

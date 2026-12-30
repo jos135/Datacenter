@@ -1,4 +1,6 @@
-import { aiDemand, BAYS, CORE, DEF, FAULTS, GENRE, GENRES, HALF_LIFE, KINDS, minSeconds, modelWork, PART, RATE, ROLES, SCOPES } from './catalog.ts';
+import { tickAwards } from './awards.ts';
+import { tickRegulars } from './regulars.ts';
+import { aiDemand, BAYS, CORE, DEF, FAULTS, GENRE, GENRES, HALF_LIFE, KINDS, minSeconds, modelWork, PART, projectSlots, RATE, ROLES, SCOPES } from './catalog.ts';
 import { goalsDone, LEVELS } from './campaign.ts';
 import { andList, CRISES, slowdown, spiritBoost, stat, tickCrew, together } from './crew.ts';
 import { fx, knows } from './research.ts';
@@ -27,6 +29,7 @@ export function newWorld(name: string, seed = 1): World {
     crates: [], crisis: null, nextCrisis: 240, spirit: 0, fiveIn: 0, crew: [],
     rivals: [], deals: [], dealsDone: 0, heat: null, nextSurprise: 60, news: [],
     research: { points: 0, done: [] }, perks: [], hats: [], lab: newLab(),
+    auto: { updates: false }, regulars: [], nextRegular: 45, awards: [],
   };
 }
 
@@ -150,6 +153,17 @@ function launch(w: World, p: Project, emit: Emit) {
   onLaunch(w, w.products.at(-1)!, emit);
 }
 
+export function startUpdate(w: World, t: Product) {
+  const { score: _s, review: _r, peak: _p, age: _a, version: _v, income: _i, viral: _w, copy: _c, model: _m, manual: _n, ...plan } = t;
+  w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35 * fx(w, 'patch', 0.6), done: 0, type: 'update', target: t.id, hot: false });
+}
+/** Developers update the product that loses the most, and always leave one slot free for the players. */
+function autoUpdate(w: World) {
+  if (!w.auto.updates || !staff(w, 'developer') || w.projects.length >= projectSlots(w.level) - 1) return;
+  const t = w.products.filter(p => !p.manual && !w.projects.some(q => q.target === p.id) && updateDue(w, p).v >= 1).sort((a, b) => b.peak - a.peak)[0];
+  if (t) startUpdate(w, t);
+}
+
 export const projectSpeed = (w: World) => (1 + 0.06 * Math.min(8, staff(w, 'developer'))) * spiritBoost(w) * fx(w, 'reuse', 1.1) * fx(w, 'owls', 1.08);
 
 function helpers(w: World, dt: number, emit: Emit) {
@@ -200,13 +214,14 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   }
   if (w.lab.run) tickLab(w, dt, trained + held + Math.min(need - trained - held, left / speed), emit);
   for (const p of w.projects.filter(x => x.done >= x.work - 1e-6)) { w.projects.splice(w.projects.indexOf(p), 1); launch(w, p, emit); }
+  autoUpdate(w);
 
   // Money
   const hl = halfLife(w);
   let income = 0;
   for (const p of w.products) { p.age += dt; p.income = r2(p.peak * 0.5 ** (p.age / hl) * boost(p) * fx(w, 'legend', 1.1)); income += p.income; }
   income += w.swarm.sats * SAT.income;
-  income += pool.rent * RATE.rent * 60;
+  income += tickRegulars(w, dt, pool.rent, emit);
   if (w.ai.open) {
     const demand = aiDemand(w.model.gen) * (1 + 0.15 * Math.min(6, staff(w, 'marketer'))), target = Math.min(demand, pool.ai) * 25;
     w.ai.users += (target - w.ai.users) * Math.min(1, dt / 40);
@@ -249,7 +264,7 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
     }
   }
   helpers(w, dt, emit); tickSwarm(w, dt, emit);
-  tickCrew(w, dt, players, emit); tickMarket(w, dt, pool.rent, emit);
+  tickCrew(w, dt, players, emit); tickMarket(w, dt, pool.rent, emit); tickAwards(w, dt, emit);
 
   if (!w.finished && goalsDone(w)) {
     const l = LEVELS[w.level - 1];

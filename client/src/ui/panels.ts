@@ -6,11 +6,13 @@ import { LEVELS } from '../../../shared/campaign.ts';
 import { ASK_SECONDS, CARD, DATA, dataPrice, demand, EARLY, HOUSE, houseName, LAB_LEVEL, labScore, labSeconds, modelBoost, modelPrice, NAME, RUN, SHARES, SHELF, SIZES, TYPE, TYPES, wanted } from '../../../shared/lab.ts';
 import { spiritBoost } from '../../../shared/crew.ts';
 import { COPIED, dealGoal, dealText, rank, RIVALS, VIRAL } from '../../../shared/market.ts';
+import { AWARDS, AWARD_IDEAS } from '../../../shared/awards.ts';
+import { growAt, nextNeed, promised, regularPay, REGULAR_LEVEL, regularSlots, rentedNow, served, TERMS } from '../../../shared/regulars.ts';
 import { costOf, names, partCost, saleValue, upgradeCost } from '../../../shared/commands.ts';
 import { knows, PERKS, perkChoice, TOPICS } from '../../../shared/research.ts';
 import { productName } from '../../../shared/names.ts';
 import { projectSpeed, rackSpec, updateDue } from '../../../shared/sim.ts';
-import type { CrewStat, Kind, Machine, Plan, Product, World } from '../../../shared/types.ts';
+import type { CrewStat, Regular, Kind, Machine, Plan, Product, World } from '../../../shared/types.ts';
 import { big, cash, clock, esc, game, me } from '../game';
 import { logo } from './logo';
 import { keys, settings } from './settings';
@@ -57,7 +59,7 @@ export function machine(w: World, id: number) {
   const d = DEF[m.kind], sell = m.kind === 'core' || m.kind === 'pad' ? '' : choice.sell === m.id ? send({ c: 'sell', id }, `Really sell for ${cash(saleValue(m))}`, 'warn') : act('sell', `Sell for ${cash(saleValue(m))}`, id);
   const up = nextUp(m.kind), price = up ? upgradeCost(w, m) : 0;
   const foot = `${up && up.level <= w.level + 3 ? `<div class="row" style="margin-top:16px"><div><strong>Upgrade to ${up.name.toLowerCase()}</strong><br><small>${up.about} It keeps its place${m.slots ? ', parts' : ''} and cables.</small></div>${up.level > w.level ? `<small>Level ${up.level}</small>` : send({ c: 'upgrade', id }, cash(price), 'main', w.money < price)}</div>` : ''}<div class="pick" style="margin-top:16px">${act('move', 'Move', id)}${sell}</div>`;
-  if (m.slots) return rackPanel(w, m, `<div class="pick" style="margin-top:16px">${act('move', 'Move', id)}${sell}</div>`, foot.slice(0, foot.lastIndexOf('<div class="pick"')));
+  if (m.slots) return rackPanel(w, m, `<div class="pick" style="margin-top:16px">${act('copy', 'Copy this rack', id)}${act('move', 'Move', id)}${sell}</div>`, foot.slice(0, foot.lastIndexOf('<div class="pick"')));
   const s = m.s, unit = d.feeds === 'network' ? 'racks' : 'kW';
   let body = `<p>${d.about}</p>`;
   if (m.fault) body += `<p class="note">${FAULTS[m.fault.type].name}. Close this and hold E to repair it.</p>`;
@@ -92,10 +94,10 @@ function rackPanel(w: World, m: Machine, foot: string, frame: string) {
 
 export const goalList = (w: World) => LEVELS[w.level - 1].goals.map(g => { const v = Math.min(g.target, g.value(w)), done = v >= g.target, f = (n: number) => (g.money ? cash(n) : big(Math.floor(n))); return `<div class="goal ${done ? 'done' : ''}"><span>${done ? 'Done' : g.target > 1 ? `${f(v)} / ${f(g.target)}` : ''}</span>${g.text}${done ? '' : `<small>${g.hint}</small>${g.target > 1 ? bar(v / g.target) : ''}`}</div>`; }).join('');
 
-const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['market', 'Market', 2], ['ideas', 'Research', 2], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', LAB_LEVEL], ['core', 'Gigawatt Core', 12], ['sky', 'Satellites', 13]];
+const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['market', 'Market', 2], ['ideas', 'Research', 2], ['team', 'Team', 1], ['awards', 'Achievements', 2], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', LAB_LEVEL], ['core', 'Gigawatt Core', 12], ['sky', 'Satellites', 13]];
 export function board(w: World) {
   if (!tabs.some(t => t[0] === choice.tab && t[2] <= w.level)) choice.tab = 'goals';
-  const body = { goals, products, racks, market, ideas, team, places, business, ai, core, sky }[choice.tab]!(w);
+  const body = { goals, products, racks, market, ideas, team, awards, places, business, ai, core, sky }[choice.tab]!(w);
   return `<div class="card sheet">${head('Mission Board', w)}<div class="tabs">${tabs.filter(t => t[2] <= w.level).map(t => act('tab', t[1], t[0], t[0] === choice.tab ? 'on' : '')).join('')}</div><main>${body}</main></div>`;
 }
 function goals(w: World) {
@@ -110,7 +112,8 @@ function products(w: World) {
   const share = pool / Math.max(1, w.projects.length + 1), news = w.projects.filter(q => q.type === 'new').length, full = w.projects.length >= projectSlots(w.level), many = w.products.length + news >= productSlots(w.level);
   const pickers = (label: string, list: string[], field: string, now: number) => `<h3>${label}</h3><div class="pick">${list.map((t, i) => act('plan', t, { [field]: i }, i === now ? 'on' : '')).join('')}</div>`;
   const dev = w.projects.map(q => `<div class="row">${['core', 'sat', 'mind'].includes(q.type) ? '' : logo(q.genre, q.logo, 36)}<div><strong>${esc(q.name)}</strong> <small>${q.type === 'update' ? 'Update' : q.type === 'core' ? 'Core stage' : q.type === 'sat' || q.type === 'mind' ? 'Satellites' : `${KINDS[q.kind].name}, ${GENRE[q.genre].name}`}</small>${bar(q.done / q.work)}</div>${q.type === 'core' ? '' : act('cancel', choice.cancel === q.id ? 'Really stop' : 'Stop', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
-  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row live">${act('open', logo(q.genre, q.logo), `product:${q.id}`, 'plain')}<div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small>${q.viral ? `<b class="chip hot">Viral: ${VIRAL}x for ${clock(q.viral)}</b>` : ''}${q.copy ? `<b class="chip bad">Copied by ${RIVALS[q.copy.by].name}: ${Math.round((1 - COPIED) * 100)}% less. Update it!</b>` : ''}${q.model ? `<b class="chip ai">Runs on ${esc(q.model)}</b>` : ''}</div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}<div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div>`; }).join('');
+  const devs = w.machines.some(m => m.worker?.role === 'developer'), auto = w.auto.updates && devs;
+  const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row live">${act('open', logo(q.genre, q.logo), `product:${q.id}`, 'plain')}<div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small>${q.viral ? `<b class="chip hot">Viral: ${VIRAL}x for ${clock(q.viral)}</b>` : ''}${q.copy ? `<b class="chip bad">Copied by ${RIVALS[q.copy.by].name}: ${Math.round((1 - COPIED) * 100)}% less. Update it!</b>` : ''}${q.model ? `<b class="chip ai">Runs on ${esc(q.model)}</b>` : ''}</div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}${auto ? send({ c: 'manual', id: q.id, on: !q.manual }, q.manual ? 'By hand' : 'Automatic', q.manual ? '' : 'on') : ''}<div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div>`; }).join('');
   return `<div class="cols plan"><section><h2>Plan a product</h2>
   <p class="note">Trend: <b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
   <div class="pick">${(Object.keys(KINDS) as Kind[]).map(q => act('kind', KINDS[q].name, q, q === p.kind ? 'on' : '')).join('')}</div>
@@ -123,13 +126,13 @@ function products(w: World) {
   <p style="margin:12px 0">${big(SCOPES[p.scope].work)} work, about ${pool ? clock(Math.max(45 + p.scope * 25, SCOPES[p.scope].work / share)) : 'forever: no rack is running'}.</p>
   ${act('develop', full ? 'All development slots are in use' : many ? 'Retire a product first' : left ? 'Divide all points first' : 'Start development', '', 'main', full || many || left !== 0)}</section>
   <section><h2>In development</h2><small>${w.projects.length} of ${projectSlots(w.level)} slots</small><div style="margin-top:8px">${dev || '<p>Nothing yet.</p>'}</div>
-  <h2 style="margin-top:18px">Live</h2><small>${w.products.length} of ${productSlots(w.level)} products. Income fades with time. A full bar means half of it is gone: update to bring customers back.</small><div style="margin-top:8px">${live || '<p>Your first launch will show up here.</p>'}</div></section></div>`;
+  <h2 style="margin-top:18px">Live</h2><small>${w.products.length} of ${productSlots(w.level)} products. Income fades with time. A full bar means half of it is gone: update to bring customers back.</small>${w.level >= 4 ? `<div class="row"><div><strong>Developers release updates</strong><br><small>${devs ? 'They start an update when a bar is full, and keep one slot free for you.' : 'Hire a developer first. Place a desk and press E on it.'}</small></div>${send({ c: 'auto', updates: !w.auto.updates }, w.auto.updates ? 'On' : 'Off', w.auto.updates ? 'on' : '', !devs)}</div>` : ''}<div style="margin-top:8px">${live || '<p>Your first launch will show up here.</p>'}</div></section></div>`;
 }
 function racks(w: World) {
   const all = w.machines.filter(m => m.slots), modes = MODES.filter(q => q.level <= w.level);
   return `<div class="facts">${fact('Compute', `${big(w.compute)} cu`)}${fact('Running', `${all.filter(m => m.s?.on).length} of ${all.length}`)}${fact('Power used', `${big(all.reduce((s, m) => s + (m.s?.kw ?? 0), 0))} kW`)}</div>
   ${all.length ? upgradeRow(w, all, 'Upgrade all racks') : ''}
-  ${modes.length > 1 ? `<h3>Set all racks to</h3><div class="pick" style="margin-bottom:12px">${modes.map(q => send({ c: 'modeAll', mode: q.id }, q.name)).join('')}</div>` : ''}
+  ${modes.length > 1 ? `<h3>Divide the racks</h3><div class="jobs">${modes.map(q => { const on = all.filter(m => (m.mode ?? 'build') === q.id), step = (n: number, label: string, off: boolean) => send({ c: 'jobs', mode: q.id, n }, label, '', off), free = all.some(m => (m.mode ?? 'build') === 'build'); return `<div class="row"><div><strong>${q.name}</strong><br><small>${q.about}</small></div><span class="num">${on.length} ${on.length === 1 ? 'rack' : 'racks'}, ${big(on.reduce((s, m) => s + (m.s?.out ?? 0), 0))} cu</span>${q.id === 'build' ? '<small>All other racks</small>' : `${step(-5, '−5', !on.length)}${step(-1, '−1', !on.length)}${step(1, '+1', !free)}${step(5, '+5', !free)}`}${send({ c: 'modeAll', mode: q.id }, 'All', '', on.length === all.length)}</div>`; }).join('')}</div>${promised(w) ? `<p class="note">Regular customers need ${big(promised(w))} compute from Rental.</p>` : ''}` : ''}
   <div class="racks">${all.map((m, i) => `<div class="row"><div><strong>Rack ${String(i + 1).padStart(2, '0')}</strong> <small>${m.fault ? 'Broken' : View.state(m) || 'Running'}</small></div><span class="num">${big(m.s?.out ?? 0)} cu</span>${modes.length > 1 ? modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('') : ''}${act('open', 'Open', `machine:${m.id}`)}</div>`).join('') || '<p>No racks yet. Press B to open the shop.</p>'}</div>`;
 }
 /** A friendly title for what somebody does most. */
@@ -143,6 +146,7 @@ function team(w: World) {
   <div class="grid" style="margin:14px 0 20px">${[['Carry a crate together', 'Order a rack or big machine with T for 15% off.'], ['Repair together', 'Both hold E on the same machine.'], ['Finish a friend\'s cable', 'Put a cable down with X, a friend picks it up with C.'], ['Solve a small crisis', 'Split up. Nothing breaks if you are too late.'], ['High five', 'Press H next to a friend.']].map(([a, b]) => `<div class="item"><strong>${a}</strong><span>${b}</span></div>`).join('')}</div>
   <div class="pick" style="margin-bottom:16px">${act('open', 'Open the wardrobe', 'wardrobe')}</div><h2>Who did what</h2>${list.map(s => `<div class="row"><div><strong>${esc(s.name)}</strong> <small>${title(s)}</small></div><small>${s.cables} cables</small><small>${s.repairs} repairs</small><small>${s.carried} crates</small><small>${s.crises} crisis jobs</small><small>${s.helped} times together</small></div>`).join('') || '<p>Lay a cable or repair something to appear here.</p>'}`;
 }
+const awards = (w: World) => `<h2>Achievements <span class="num">${w.awards.length} of ${AWARDS.length}</span></h2><p style="margin:4px 0 10px">You earn them together. Each one gives ${AWARD_IDEAS} ideas for research.</p><div class="grid awards">${AWARDS.map(q => { const done = w.awards.includes(q.id), v = Math.max(0, Math.min(q.target, q.value(w))); return `<div class="item ${done ? 'known' : ''}"><strong>${q.name}</strong><span>${q.about}</span><footer>${done ? '<small>Earned</small>' : `<div class="far">${bar(v / q.target)}</div>${q.target > 100 ? `<small>${Math.floor(v / q.target * 100)}%</small>` : q.target > 1 ? `<small>${Math.floor(v)} / ${q.target}</small>` : ''}`}</footer></div>`; }).join('')}</div>`;
 const ideaCard = (w: World, q: (typeof TOPICS)[number]) => { const done = knows(w, q.id), need = q.needs && !knows(w, q.needs), low = w.level < q.level; return `<div class="item ${done ? 'known' : need || low ? 'lock' : ''}"><strong>${q.name}</strong><span>${q.about}</span><footer>${done ? '<small>Studied</small>' : low ? `<small>Level ${q.level}</small>` : need ? `<small>After ${TOPICS.find(t => t.id === q.needs)!.name}</small>` : `<span class="num">${q.cost} ideas</span>${send({ c: 'study', id: q.id }, 'Study', 'main', w.research.points < q.cost)}`}</footer></div>`; };
 function ideas(w: World) {
   const at = perkChoice(w);
@@ -166,6 +170,18 @@ export function storePage(w: World, id: number) {
   <section><h3>Reviews</h3><p class="note"><b>The Daily Byte, ${q.score} of 100:</b> ${esc(q.review)}</p>${[0, 1, 2].map(i => `<p class="news"><b>${FANS[(id * 3 + i * 7) % FANS.length]}</b> ${words[(id + i) % words.length]}</p>`).join('')}</section></div></main></div>`;
 }
 export const dealBar = (d: World['deals'][number]) => bar(Math.min(1, d.done / dealGoal(d)), 'var(--green)');
+function regular(w: World, q: Regular, share: number) {
+  if (q.terms === null) return `<div class="row live"><div><strong>${esc(q.name)}</strong> <small>Needs ${big(q.need)} compute, all the time. Choose the terms.</small></div>${send({ c: 'endRegular', id: q.id }, 'No thanks')}<div class="due use">${TERMS.map((t, i) => send({ c: 'sign', id: q.id, terms: i }, `${t.name}, ${cash(regularPay({ ...q, terms: i }, 1))}/min <small>${t.about}</small>`)).join('')}</div></div>`;
+  const mood = q.happy >= 80 ? 'Very happy' : q.happy >= 45 ? 'Happy' : q.happy >= 20 ? 'Impatient' : 'About to leave', sure = choice.cancel === q.id;
+  return `<div class="row live"><div><strong>${esc(q.name)}</strong> <small>${TERMS[q.terms].name}, ${big(q.need)} compute, here for ${clock(q.time)}${q.by ? `. Signed by ${esc(q.by)}` : ''}</small></div><span class="num">${cash(regularPay(q, share))}/min</span>${q.more ? send({ c: 'grow', id: q.id }, w.compute < growAt(q) ? `Can grow when you have ${big(growAt(q))} compute` : `Grow to ${big(nextNeed(q))}`, 'main', w.compute < growAt(q)) : ''}${act('endRegular', sure ? 'Really stop' : 'Stop', q.id, sure ? 'warn' : '')}<div class="due">${bar(q.happy / 100, q.happy < 20 ? '#ff7a6e' : 'var(--green)')}<small>${mood}</small></div></div>`;
+}
+function regulars(w: World) {
+  if (w.level < REGULAR_LEVEL) return '';
+  const need = promised(w), have = rentedNow(w), share = served(w, have);
+  return `<h2 style="margin-top:18px">Regular customers</h2><small>${w.regulars.filter(q => q.terms !== null).length} of ${regularSlots(w.level)}. They stay, and grow when they are happy. They use the racks set to Rental.</small>
+  ${need ? `<p class="${share < 0.98 ? 'note' : ''}" style="margin:8px 0">They need ${big(need)} compute. Your rental racks give ${big(have)}.${share < 0.98 ? ' That is too little.' : ''} ${act('tab', 'Divide the racks', 'racks')}</p>` : ''}
+  <div style="margin-top:8px">${w.regulars.map(q => regular(w, q, share)).join('') || '<p>Nobody yet. New customers come by themselves.</p>'}</div>`;
+}
 function market(w: World) {
   const offers = w.deals.filter(d => !d.on), jobs = w.deals.filter(d => d.on), busy = jobs.length >= 2, me = rank(w);
   const all = [...w.rivals.map((r, i) => ({ name: RIVALS[i].name, about: RIVALS[i].about, income: r.income, us: false })), { name: esc(w.name), about: 'That is you.', income: w.income, us: true }].sort((a, b) => b.income - a.income);
@@ -173,6 +189,7 @@ function market(w: World) {
   ${jobs.map(d => `<div class="row"><div><strong>${esc(d.client)}</strong> <small>${dealText(d)}</small>${dealBar(d)}</div><span class="num">${cash(d.reward)}</span><small>${clock(d.left)}</small></div>`).join('')}
   ${offers.map(d => `<div class="row"><div><strong>${esc(d.client)}</strong> <small>${dealText(d)}. The offer ends in ${clock(d.left)}.</small></div><span class="num">${cash(d.reward)}</span>${send({ c: 'accept', id: d.id }, 'Accept', 'main', busy)}${send({ c: 'refuse', id: d.id }, 'No thanks')}</div>`).join('')}
   ${w.deals.length ? '' : '<p>Nobody is asking right now. New customers come by themselves.</p>'}</div>
+  ${regulars(w)}
   <h2 style="margin-top:18px">Trend</h2><p class="note"><b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
   ${w.heat ? `<p class="note">${w.heat.wait > 0 ? `Heat wave in ${clock(w.heat.wait)}` : `Heat wave, ${clock(w.heat.left)} left`}. Chillers cool 20% less.</p>` : ''}</section>
   <section><h2>You are number ${me}</h2><div style="margin-top:8px">${all.map((q, i) => `<div class="row ${q.us ? 'us' : ''}"><b class="ring" style="width:26px;height:26px;border-width:2px;font-size:13px">${i + 1}</b><div><strong>${q.name}</strong><br><small>${q.about}</small></div><span class="num">${cash(q.income)}/min</span></div>`).join('')}</div>
