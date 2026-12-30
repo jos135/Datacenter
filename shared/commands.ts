@@ -1,5 +1,6 @@
 import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
+import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { random, repairStep, type Emit } from './sim.ts';
 import type { Cable, CableKind, Command, Machine, Player, Vec2, World } from './types.ts';
 
@@ -14,6 +15,7 @@ export function placeProblem(w: World, kind: string, x: number, z: number, r: nu
   const hit = (ox: number, oz: number, ow: number, od: number) => Math.abs(x - ox) < (sx + ow) / 2 - 0.01 && Math.abs(z - oz) < (sz + od) / 2 - 0.01;
   if (room.blocked.some(b => hit(...b))) return 'Something is in the way.';
   for (const m of w.machines) if (m.id !== ignore) { const [ow, od] = size(DEF[m.kind], m.r); if (hit(m.x, m.z, ow, od)) return 'Something is in the way.'; }
+  for (const c of w.crates) { const [ow, od] = size(DEF[c.kind], c.r); if (hit(c.tx, c.tz, ow, od)) return 'A crate will be unpacked here.'; }
   return '';
 }
 
@@ -52,7 +54,7 @@ const partsValue = (m: Machine) => (m.slots ?? []).reduce((s, q) => s + (q ? PAR
 export const saleValue = (m: Machine) => Math.floor((DEF[m.kind].price + partsValue(m)) * RESALE);
 
 /** Carries out one request from a player. Throws Refused with a readable reason. */
-export function apply(w: World, me: Player, c: Command, emit: Emit) {
+export function apply(w: World, me: Player, c: Command, emit: Emit, players: Player[] = [me]) {
   const find = (id: unknown) => w.machines.find(m => m.id === id) ?? no('That machine is gone.');
   const mine = () => w.cables.find(q => q.holder === me.id) ?? no('You are not holding a cable.');
   const rack = (id: unknown) => { const m = find(id); return m.slots ? m : no('That is not a rack.'); };
@@ -64,10 +66,36 @@ export function apply(w: World, me: Player, c: Command, emit: Emit) {
       if (d.role === 'core' && w.machines.some(m => m.kind === 'core')) no('One is enough.');
       const why = placeProblem(w, c.kind, x, z, r); if (why) no(why);
       pay(w, d.price);
-      const m: Machine = { id: w.nextId++, kind: c.kind, x, z, r };
-      if (d.role === 'rack') { m.slots = BAYS.map(() => null); m.mode = 'build'; }
-      if (d.role === 'dock') m.worker = { role: 'drone', name: 'A drone' };
-      w.machines.push(m); emit({ type: 'toast', text: '', sound: 'place' });
+      w.machines.push(newMachine(w, c.kind, x, z, r)); emit({ type: 'toast', text: '', sound: 'place' });
+      return;
+    }
+    case 'order': {
+      // Cheaper than having it delivered, but the players carry the crate to its place themselves.
+      const d = Object.hasOwn(DEF, c.kind) ? DEF[c.kind] : no('Unknown machine.'), x = snap(c.x), z = snap(c.z), r = int(c.r, 0, 3);
+      unlock(w, d.level);
+      if (d.role !== 'rack' && d.role !== 'source') no('Only racks and big machines come in a crate.');
+      if (w.crates.length >= 6) no('Carry in the other crates first.');
+      const why = placeProblem(w, c.kind, x, z, r); if (why) no(why);
+      const price = Math.round(d.price * (1 - CARRY_DISCOUNT)); pay(w, price);
+      w.crates.push({ id: w.nextId++, kind: c.kind, ...doorSpot(w), tx: x, tz: z, r, price, holders: [], by: [] });
+      emit({ type: 'toast', text: `A crate with a ${d.name.toLowerCase()} is waiting by the door.`, sound: 'cash' });
+      return;
+    }
+    case 'lift': {
+      const q = w.crates.find(x => x.id === c.id) ?? no('That crate is gone.');
+      if (q.holders.includes(me.id)) { q.holders = q.holders.filter(x => x !== me.id); return; }
+      if (w.crates.some(x => x.holders.includes(me.id)) || w.cables.some(x => x.holder === me.id)) no('Your hands are full.');
+      if (Math.hypot(me.x - q.x, me.z - q.z) > 3) no('Come closer.');
+      q.holders.push(me.id); emit({ type: 'toast', text: '', sound: 'plug' });
+      return;
+    }
+    case 'crateBack': { const q = w.crates.find(x => x.id === c.id) ?? no('That crate is gone.'); w.crates = w.crates.filter(x => x !== q); w.money += q.price; emit({ type: 'toast', text: `Sent back for ${money(q.price)}.`, sound: 'cash' }); return; }
+    case 'fix': { const why = fixSpot(w, me, int(c.id, 1, 99), emit); if (why) no(why); return; }
+    case 'five': {
+      const near = players.filter(p => p.id !== me.id).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
+      if (!near || Math.hypot(near.x - me.x, near.z - me.z) > 2.2) no('Stand next to a friend for a high five.');
+      if (w.fiveIn > 0) { emit({ type: 'five', text: '', sound: 'five' }); return; }
+      w.fiveIn = 60; together(w, [me.name, near.name], 5); emit({ type: 'five', text: `${me.name} and ${near.name}: high five! Team spirit goes up.`, sound: 'five' });
       return;
     }
     case 'move': {
@@ -116,10 +144,11 @@ export function apply(w: World, me: Player, c: Command, emit: Emit) {
     }
     case 'cstart': {
       if (w.cables.some(q => q.holder === me.id)) no('Finish or drop your cable first.');
+      if (w.crates.some(q => q.holders.includes(me.id))) no('Your hands are full.');
       if (!Object.hasOwn(CABLE, c.kind)) no('Unknown cable.');
       const m = find(c.id), port = freePort(w, m, c.kind);
       if (port < 0) no(DEF[m.kind].role !== 'rack' && DEF[m.kind].feeds !== c.kind ? `The ${DEF[m.kind].name.toLowerCase()} has no socket for a ${CABLE[c.kind].name.toLowerCase()}.` : 'No free socket for this cable.');
-      w.cables.push({ id: w.nextId++, kind: c.kind, a: m.id, pa: port, b: null, pb: 0, pts: [], holder: me.id }); emit({ type: 'toast', text: '', sound: 'plug' });
+      w.cables.push({ id: w.nextId++, kind: c.kind, a: m.id, pa: port, b: null, pb: 0, pts: [], holder: me.id, from: me.name }); emit({ type: 'toast', text: '', sound: 'plug' });
       return;
     }
     case 'cpoint': {
@@ -145,7 +174,9 @@ export function apply(w: World, me: Player, c: Command, emit: Emit) {
       const done: Cable = { ...q, b: m.id, pb: port, holder: null }, len = cableLength(route(w, done));
       if (len > MAX_CABLE) no('The cable is not long enough.');
       pay(w, len * CABLE[q.kind].price);
-      Object.assign(q, done); emit({ type: 'toast', text: '', sound: 'plug' });
+      stat(w, me.name).cables++;
+      if (q.from && q.from !== me.name) { together(w, [q.from, me.name], 6); emit({ type: 'good', text: `${q.from} and ${me.name} laid a cable together.` }); }
+      delete (done as Partial<Cable>).from; delete q.from; Object.assign(q, done); emit({ type: 'toast', text: '', sound: 'plug' });
       return;
     }
     case 'ccut': { const i = w.cables.findIndex(x => x.id === c.id); if (i < 0) no('That cable is gone.'); w.cables.splice(i, 1); emit({ type: 'toast', text: '', sound: 'plug' }); return; }

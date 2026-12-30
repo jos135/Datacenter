@@ -31,6 +31,7 @@ const bank: Record<string, () => void> = {
   level: () => { [392, 523, 659, 784, 1047, 1319].forEach((f, i) => note(f, i * 0.12, 0.6, 'triangle', 0.25)); [262, 330, 392].forEach(f => note(f, 0.72, 1.4, 'sine', 0.16)); },
   alarm: () => [0, 0.28, 0.56].forEach(t => note(740, t, 0.2, 'square', 0.09, 520)),
   fixed: () => [440, 660, 880].forEach((f, i) => note(f, i * 0.08, 0.2, 'sine', 0.25)),
+  five: () => { note(1500, 0, 0.05, 'square', 0.16, 500); note(260, 0, 0.09, 'triangle', 0.5, 120); [784, 1047].forEach((f, i) => note(f, 0.1 + i * 0.08, 0.2, 'triangle', 0.2)); },
   coffee: () => { for (let i = 0; i < 6; i++) note(180 + i * 25, i * 0.09, 0.08, 'sine', 0.2); note(1300, 0.6, 0.3, 'sine', 0.12); },
   no: () => note(190, 0, 0.16, 'square', 0.08, 140), mark: () => { note(990, 0, 0.12, 'sine', 0.2); note(1320, 0.1, 0.16, 'sine', 0.2); }, click: () => note(700, 0, 0.03, 'square', 0.04), turn: () => note(420, 0, 0.08, 'triangle', 0.2, 260),
 };

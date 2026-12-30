@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "playtest": "node scripts/browser.mjs",
+    "playtest": "node scripts/browser.mjs && node scripts/browser-team.mjs",
     "start": "node server/main.ts",
     "test": "node --test --test-force-exit --test-timeout=60000 'test/*.test.ts'",
     "balance": "node scripts/autoplay.ts"

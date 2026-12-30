@@ -1,9 +1,10 @@
 import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWork, MODES, PART, PART_TYPE_NAME, PARTS, PLACES, PRICES, productSlots, projectSlots, RATE, ROLES, SCOPES } from '../../../shared/catalog.ts';
 import { LEVELS } from '../../../shared/campaign.ts';
+import { spiritBoost } from '../../../shared/crew.ts';
 import { names, saleValue } from '../../../shared/commands.ts';
 import { productName } from '../../../shared/names.ts';
 import { projectSpeed, rackSpec, updateDue } from '../../../shared/sim.ts';
-import type { Kind, Machine, Plan, Product, World } from '../../../shared/types.ts';
+import type { CrewStat, Kind, Machine, Plan, Product, World } from '../../../shared/types.ts';
 import { big, cash, clock, esc, game } from '../game';
 import { muted } from '../sound';
 import { View } from '../view';
@@ -38,7 +39,7 @@ export function shop(w: World) {
   return `<div class="card sheet slim">${head('Shop', w)}<div class="tabs">${groups.map(g => act('shop', g, g, g === choice.shop ? 'on' : '')).join('')}</div><main><div class="grid">${items}</div></main></div>`;
 }
 
-const need: Record<string, string> = { 'No power': 'Run a power cable (key 1) to a generator or power strip.', 'No cooling': 'Run a coolant hose (key 2) to a chiller or manifold.', 'No network': 'Run a network cable (key 3) to a modem or switch.', 'Low power': 'The generators give less than the racks use. Add one, or the fuse will blow.', 'Too hot': 'The chillers cool less than the racks heat. Add one.', 'Slow network': 'The modem serves more racks than it can handle. Add one.' };
+const need: Record<string, string> = { 'No power': 'Run a power cable (C) to a generator or power strip.', 'No cooling': 'Run a coolant hose (C) to a chiller or manifold.', 'No network': 'Run a network cable (C) to a modem or switch.', 'Low power': 'The generators give less than the racks use. Add one, or the fuse will blow.', 'Too hot': 'The chillers cool less than the racks heat. Add one.', 'Slow network': 'The modem serves more racks than it can handle. Add one.' };
 export function machine(w: World, id: number) {
   const m = w.machines.find(q => q.id === id); if (!m) return '';
   const d = DEF[m.kind], sell = m.kind === 'core' ? '' : choice.sell === m.id ? send({ c: 'sell', id }, `Really sell for ${cash(saleValue(m))}`, 'warn') : act('sell', `Sell for ${cash(saleValue(m))}`, id);
@@ -71,10 +72,10 @@ function rackPanel(w: World, m: Machine, foot: string) {
 
 export const goalList = (w: World) => LEVELS[w.level - 1].goals.map(g => { const v = Math.min(g.target, g.value(w)), done = v >= g.target, f = (n: number) => (g.money ? cash(n) : big(Math.floor(n))); return `<div class="goal ${done ? 'done' : ''}"><span>${done ? 'Done' : g.target > 1 ? `${f(v)} / ${f(g.target)}` : ''}</span>${g.text}${done ? '' : `<small>${g.hint}</small>${g.target > 1 ? bar(v / g.target) : ''}`}</div>`; }).join('');
 
-const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', 8], ['core', 'Gigawatt Core', 12]];
+const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', 8], ['core', 'Gigawatt Core', 12]];
 export function board(w: World) {
   if (!tabs.some(t => t[0] === choice.tab && t[2] <= w.level)) choice.tab = 'goals';
-  const body = { goals, products, racks, places, business, ai, core }[choice.tab]!(w);
+  const body = { goals, products, racks, team, places, business, ai, core }[choice.tab]!(w);
   return `<div class="card sheet">${head('Mission Board', w)}<div class="tabs">${tabs.filter(t => t[2] <= w.level).map(t => act('tab', t[1], t[0], t[0] === choice.tab ? 'on' : '')).join('')}</div><main>${body}</main></div>`;
 }
 function goals(w: World) {
@@ -110,6 +111,17 @@ function racks(w: World) {
   ${modes.length > 1 ? `<h3>Set all racks to</h3><div class="pick" style="margin-bottom:12px">${modes.map(q => send({ c: 'modeAll', mode: q.id }, q.name)).join('')}</div>` : ''}
   ${all.map((m, i) => `<div class="row"><div><strong>Rack ${String(i + 1).padStart(2, '0')}</strong> <small>${m.fault ? 'Broken' : View.state(m) || 'Running'}</small></div><span class="num">${big(m.s?.out ?? 0)} cu</span>${modes.length > 1 ? modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('') : ''}${act('open', 'Open', `machine:${m.id}`)}</div>`).join('') || '<p>No racks yet. Press B to open the shop.</p>'}`;
 }
+/** A friendly title for what somebody does most. */
+export function title(s: CrewStat) {
+  const best = ([['repairs', 'Fixer'], ['cables', 'Cable wizard'], ['carried', 'Strong arm'], ['crises', 'Calm in a storm'], ['helped', 'Best friend']] as const).reduce((a, b) => (s[b[0]] > s[a[0]] ? b : a));
+  return s[best[0]] > 1 ? best[1] : 'New here';
+}
+function team(w: World) {
+  const list = [...w.crew].sort((a, b) => b.helped - a.helped || b.cables - a.cables);
+  return `<h2>Team spirit</h2><p style="margin:4px 0 10px">Everything you do together raises it. It fades slowly. Development now goes ${Math.round((spiritBoost(w) - 1) * 100)}% faster.</p>${bar(w.spirit / 100, 'var(--pink)')}
+  <div class="grid" style="margin:14px 0 20px">${[['Carry a crate together', 'Order a rack or big machine with T for 15% off.'], ['Repair together', 'Both hold E on the same machine.'], ['Finish a friend\'s cable', 'Put a cable down with X, a friend picks it up with C.'], ['Solve a small crisis', 'Split up. Nothing breaks if you are too late.'], ['High five', 'Press H next to a friend.']].map(([a, b]) => `<div class="item"><strong>${a}</strong><span>${b}</span></div>`).join('')}</div>
+  <h2>Who did what</h2>${list.map(s => `<div class="row"><div><strong>${esc(s.name)}</strong> <small>${title(s)}</small></div><small>${s.cables} cables</small><small>${s.repairs} repairs</small><small>${s.carried} crates</small><small>${s.crises} crisis jobs</small><small>${s.helped} times together</small></div>`).join('') || '<p>Lay a cable or repair something to appear here.</p>'}`;
+}
 function places(w: World) {
   return `<p style="margin-bottom:12px">Everything moves along and stays exactly where it is: racks, cables, products, staff and money. You only get more room.</p><div class="grid">${PLACES.map((p, i) => `<div class="item ${i > w.location + 1 ? 'lock' : ''}"><strong>${p.name}</strong><span>${p.w} by ${p.d} meters</span><footer>${i < w.location ? '<small>Outgrown</small>' : i === w.location ? '<small>You are here</small>' : `<span class="cash">${cash(p.price)}</span>${p.level > w.level ? `<small>Level ${p.level}</small>` : i === w.location + 1 ? send({ c: 'expand' }, 'Move in', 'main', w.money < p.price) : ''}`}</footer></div>`).join('')}</div>`;
 }
@@ -128,6 +140,6 @@ function core(w: World) {
   return `<h2>The Gigawatt Core</h2><p style="margin:4px 0 12px">${has ? 'Each stage costs money and a lot of work from racks set to Products.' : 'First place the core. You find it in the shop under Endgame.'}</p>${CORE.map((s, i) => `<div class="row"><div><strong>${s.name}</strong> <small>${big(s.work)} work</small>${i === w.core.stage && busy ? bar(busy.done / busy.work, '#ff7fc0') : ''}</div>${i < w.core.stage ? '<span class="num">Complete</span>' : i === w.core.stage ? (busy ? '<small>Building</small>' : send({ c: 'core' }, `Build for ${cash(s.price)}`, 'main', !has || w.money < s.price)) : `<small>${cash(s.price)}</small>`}</div>`).join('')}`;
 }
 export function menu(w: World, high: boolean, solo: boolean) {
-  const keys = [['W A S D', 'Walk'], ['Shift', 'Run'], ['Mouse', 'Look (click the view first, or drag)'], ['Click', 'Place, lay or plug in'], ['E', 'Open, use, or hold to repair'], ['B', 'Shop'], ['Tab', 'Mission Board'], ['1 2 3', 'Start a power, coolant or network cable'], ['Q', 'Undo the last cable point'], ['X', 'Put a cable down, or remove one'], ['R', 'Turn a machine'], ['G', 'Move a machine'], ['F', 'Point something out to your team'], ['Enter', 'Chat']];
+  const keys = [['W A S D', 'Walk'], ['Shift', 'Run'], ['Mouse', 'Look (click the view first, or drag)'], ['Click', 'Place, lay or plug in'], ['E', 'Open, use, or hold to repair'], ['B', 'Shop'], ['Tab', 'Mission Board'], ['C', 'Pull, lay and connect a cable'], ['T', 'While placing: carry it yourself for 15% off'], ['H', 'High five'], ['Q', 'Undo the last cable point'], ['X', 'Put a cable down, or remove one'], ['R', 'Turn a machine'], ['G', 'Move a machine'], ['F', 'Point something out to your team'], ['Enter', 'Chat']];
   return `<div class="card sheet slim">${head(esc(w.name), w)}<main><div class="pick">${act('quality', `Graphics: ${high ? 'high' : 'low'}`)}${act('mute', `Sound: ${muted ? 'off' : 'on'}`)}${act('leave', 'Save and leave', '', 'warn')}</div><p style="margin:12px 0"><small>${solo ? 'This company is saved in this browser only.' : 'This company is saved on the game server every 20 seconds, and when everyone leaves.'}</small></p><h3>In the company now</h3><p>${game.players.map(p => esc(p.name)).join(', ')}</p><h3>Controls</h3>${keys.map(([a, b]) => `<div class="row"><div>${b}</div><kbd>${a}</kbd></div>`).join('')}</main></div>`;
 }

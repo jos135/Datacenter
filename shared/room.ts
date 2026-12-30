@@ -34,6 +34,7 @@ export class Room {
   constructor(world: World) {
     this.world = world;
     for (const c of world.cables) c.holder = null;
+    for (const c of world.crates) c.holders = [];
     this.differ.patch(world);
   }
   get full() { return this.seats.size >= MAX_PLAYERS; }
@@ -51,6 +52,7 @@ export class Room {
     const s = this.seats.get(id); if (!s) return;
     this.seats.delete(id);
     for (const c of this.world.cables) if (c.holder === id) c.holder = null;
+    for (const c of this.world.crates) c.holders = c.holders.filter(q => q !== id);
     this.world.cables = this.world.cables.filter(c => c.b !== null || c.pts.length);
     this.all({ t: 'event', e: { type: 'toast', text: `${s.player.name} left.` } });
     this.all({ t: 'players', list: this.players() });
@@ -65,7 +67,7 @@ export class Room {
       if (ok(m.x, 60) && ok(m.z, 60) && ok(m.yaw, 1e6) && ok(m.pitch, 2)) { me.x = m.x; me.z = m.z; me.yaw = m.yaw; me.pitch = m.pitch; }
     } else if (m.t === 'cmd') {
       if (!m.cmd || typeof m.cmd !== 'object') return;
-      try { apply(this.world, me, m.cmd, e => this.emit(e)); this.dirty = true; this.flush(); }
+      try { apply(this.world, me, m.cmd, e => this.emit(e), this.players()); this.dirty = true; this.flush(); }
       catch (err) { if (!(err instanceof Refused)) throw err; seat.send({ t: 'refused', text: err.message }); }
     } else if (m.t === 'mark') {
       if (ok(m.x, 60) && ok(m.y, 20) && ok(m.z, 60)) this.all({ t: 'mark', from: me.name, color: me.color, x: m.x, y: m.y, z: m.z, text: clean(m.text, 40) });
@@ -77,7 +79,7 @@ export class Room {
   /** The company stands still while nobody is in the room. */
   step(dt: number) {
     if (!this.seats.size) return;
-    tick(this.world, dt, e => this.emit(e));
+    tick(this.world, dt, e => this.emit(e), this.players());
     this.dirty = true;
     for (const { player } of this.seats.values()) player.coffee = Math.max(0, player.coffee - dt);
     if ((this.patchIn -= dt) <= 0) { this.patchIn = 0.5; this.flush(); }

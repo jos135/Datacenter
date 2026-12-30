@@ -5,6 +5,7 @@ import { LEVELS } from '../shared/campaign.ts';
 import { apply, placeProblem, Refused } from '../shared/commands.ts';
 import { applyPatch, Differ } from '../shared/diff.ts';
 import { productName } from '../shared/names.ts';
+import { CRISIS_SLOWDOWN, startCrisis } from '../shared/crew.ts';
 import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 import { autoplay } from '../scripts/autoplay.ts';
@@ -47,6 +48,24 @@ test('a friend can finish a cable that someone else dropped', () => {
   const c = g.w.cables[0];
   apply(g.w, friend, { c: 'cgrab', id: c.id }, quiet); assert.throws(() => g.go({ c: 'cgrab', id: c.id }), Refused);
   apply(g.w, friend, { c: 'cplug', id: g.rack.id }, quiet); assert.equal(c.b, g.rack.id); assert.equal(c.holder, null);
+});
+
+test('two friends carry a crate to its place, for less money', () => {
+  const w = newWorld('T', 2), a = player('Ann'), b = player('Bob'), cash = w.money;
+  apply(w, a, { c: 'order', kind: 'gen1', x: 2, z: -2.5, r: 0 }, quiet); const c = w.crates[0]; assert.equal(cash - w.money, 680);
+  assert.throws(() => apply(w, b, { c: 'place', kind: 'rack1', x: 2, z: -2.5, r: 0 }, quiet), Refused);
+  a.x = c.x; a.z = c.z + 1; b.x = c.x; b.z = c.z + 1; apply(w, a, { c: 'lift', id: c.id }, quiet); apply(w, b, { c: 'lift', id: c.id }, quiet);
+  for (const p of [a, b]) { p.x = 2; p.z = -1.2; }
+  tick(w, 0.1, quiet, [a, b]); assert.equal(w.crates.length, 0); assert.deepEqual([w.machines[0].kind, w.machines[0].x, w.machines[0].z], ['gen1', 2, -2.5]); assert.ok(w.spirit > 8);
+  assert.deepEqual(w.crew.map(s => [s.name, s.carried, s.helped]), [['Ann', 1, 1], ['Bob', 1, 1]]);
+});
+test('a crisis is mild: a small slowdown, nothing breaks, and solving it together pays more', () => {
+  const g = garage(); for (const [m, k] of [[g.gen, 'power'], [g.cool, 'coolant'], [g.net, 'network']] as const) g.wire(m.id, k); run(g.w, 1);
+  const full = g.w.compute, before = JSON.stringify([g.w.cables, g.w.products, g.w.machines.map(m => [m.kind, m.x, m.fault])]);
+  startCrisis(g.w, 'blackout', 2, quiet); assert.equal(g.w.crisis!.spots.length, 3); run(g.w, 1); assert.ok(g.w.compute >= full * CRISIS_SLOWDOWN - 0.1 && g.w.compute < full);
+  run(g.w, 125); assert.equal(g.w.crisis, null); assert.equal(g.w.compute, full); assert.equal(JSON.stringify([g.w.cables, g.w.products, g.w.machines.map(m => [m.kind, m.x, m.fault])]), before);
+  const solve = (names: string[]) => { const m = g.w.money; startCrisis(g.w, 'flood', 1, quiet); for (const [i, s] of [...g.w.crisis!.spots].entries()) { const p = { ...player(names[i % names.length]), x: s.x, z: s.z }; for (let k = 0; k < 2; k++) apply(g.w, p, { c: 'fix', id: s.id }, quiet); } assert.equal(g.w.crisis, null); return g.w.money - m; };
+  assert.ok(solve(['Ann', 'Bob']) > solve(['Ann']) * 1.4);
 });
 
 test('moving to every bigger location keeps all progress in place', () => {

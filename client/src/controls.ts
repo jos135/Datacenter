@@ -1,19 +1,23 @@
 import * as THREE from 'three';
 import { CABLE, DEF, FAULTS, PLACES, size } from '../../shared/catalog.ts';
 import { cableLength, freePort, placeProblem, route } from '../../shared/commands.ts';
-import type { Cable, CableKind, Machine } from '../../shared/types.ts';
+import { CARRY_DISCOUNT, CRISES } from '../../shared/crew.ts';
+import type { Cable, CableKind, Crate, Machine } from '../../shared/types.ts';
 import { cash, cmd, game, held, me } from './game';
 import { play, wake } from './sound';
 import { EYE, View } from './view';
 
 export interface Ui { open: (panel: string, id?: number) => void; close: () => void; isOpen: () => boolean; chat: () => void; toast: (text: string, type?: string) => void }
 const R = 0.27, REACH = 4.2, REPAIR = 0.9;
-export type Aim = { machine?: Machine; board?: boolean; floor?: THREE.Vector3; loose?: Cable; cut?: Cable };
+export type Aim = { machine?: Machine; board?: boolean; floor?: THREE.Vector3; loose?: Cable; cut?: Cable; crate?: Crate; spot?: { id: number; x: number; z: number; step: number } };
+/** The crate this player is carrying. */
+const carried = () => game.world?.crates.find(c => c.holders.includes(game.you));
 
 export class Controls {
   yaw = 0; pitch = -0.08; keys = new Set<string>(); aim: Aim = {}; repair = 0;
   /** A machine that is being placed, or moved if it has an id. */
-  placing: { kind: string; id?: number; r: number; x: number; z: number; why: string } | null = null;
+  placing: { kind: string; id?: number; r: number; x: number; z: number; why: string; carry?: boolean } | null = null;
+  private carry = false;
   private view: View; private ui: Ui; private bob = 0; private sent = 0; private ray = new THREE.Raycaster(); private drag: { id: number; x: number; y: number; far: number } | null = null; private swallow = 0; private cableAt = 0;
   constructor(view: View, ui: Ui) {
     this.view = view; this.ui = ui; const c = view.canvas;
@@ -41,7 +45,8 @@ export class Controls {
   private turn(dx: number, dy: number, k: number) { if (this.ui.isOpen()) return; this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.45, 1.45); }
   private rotate(n: number) { if (this.placing) { this.placing.r = (this.placing.r + n + 4) % 4; play('turn'); } }
 
-  start(kind: string, id?: number) { const m = id === undefined ? undefined : game.world?.machines.find(q => q.id === id); this.placing = { kind, id, r: m?.r ?? this.facing(), x: 0, z: 0, why: '' }; this.ui.close(); this.view.canvas.focus(); this.lock(); }
+  start(kind: string, id?: number) { const m = id === undefined ? undefined : game.world?.machines.find(q => q.id === id); this.placing = { kind, id, r: m?.r ?? this.facing(), x: 0, z: 0, why: '', carry: this.carry && id === undefined && this.canCarry(kind) }; this.ui.close(); this.view.canvas.focus(); this.lock(); }
+  private canCarry(kind: string) { return ['rack', 'source'].includes(DEF[kind].role); }
   /** New machines turn their front to the player. */
   private facing() { return ((Math.round(this.yaw / (Math.PI / 2)) % 4) + 4) % 4; }
 
@@ -52,12 +57,14 @@ export class Controls {
     if (button !== 0) return;
     if (p) {
       if (p.why) { this.ui.toast(p.why, 'bad'); play('no'); return; }
-      if (p.id !== undefined) { cmd({ c: 'move', id: p.id, x: p.x, z: p.z, r: p.r }); this.placing = null; } else { cmd({ c: 'place', kind: p.kind, x: p.x, z: p.z, r: p.r }); if (!['rack', 'hub', 'desk'].includes(DEF[p.kind].role)) this.placing = null; }
+      if (p.id !== undefined) { cmd({ c: 'move', id: p.id, x: p.x, z: p.z, r: p.r }); this.placing = null; } else { cmd({ c: p.carry ? 'order' : 'place', kind: p.kind, x: p.x, z: p.z, r: p.r }); if (!['rack', 'hub', 'desk'].includes(DEF[p.kind].role)) this.placing = null; }
     } else if (c) { if (a.machine) cmd({ c: 'cplug', id: a.machine.id }); else if (a.floor) { cmd({ c: 'cpoint', x: a.floor.x, z: a.floor.z }); play('click'); } }
-    else if (a.board || a.machine || a.loose) this.use();
+    else if (a.board || a.machine || a.loose || a.crate || carried()) this.use();
   }
   use() {
-    const a = this.aim, m = a.machine;
+    const a = this.aim, m = a.machine, box = carried() ?? a.crate;
+    if (box) { cmd({ c: 'lift', id: box.id }); return; }
+    if (a.spot) return;
     if (held()) { if (m) cmd({ c: 'cplug', id: m.id }); return; }
     if (a.loose) { cmd({ c: 'cgrab', id: a.loose.id }); return; }
     if (a.board) { this.ui.open('board'); return; }
@@ -102,9 +109,11 @@ export class Controls {
     else if (e.code === 'KeyC') this.cable();
     else if (e.code === 'KeyE') this.use();
     else if (e.code === 'KeyR') this.rotate(1);
+    else if (e.code === 'KeyT' && this.placing && this.placing.id === undefined && this.canCarry(this.placing.kind)) { this.carry = this.placing.carry = !this.placing.carry; play('click'); }
+    else if (e.code === 'KeyH') cmd({ c: 'five' });
     else if (e.code === 'KeyQ' && c) cmd({ c: 'cundo' });
     else if (e.code === 'KeyG' && m && !c) this.start(m.kind, m.id);
-    else if (e.code === 'KeyX') { if (this.placing) this.placing = null; else if (c) cmd({ c: 'cdrop' }); else if (this.aim.cut) cmd({ c: 'ccut', id: this.aim.cut.id }); }
+    else if (e.code === 'KeyX') { if (this.placing) this.placing = null; else if (c) cmd({ c: 'cdrop' }); else if (this.aim.crate && !carried()) cmd({ c: 'crateBack', id: this.aim.crate.id }); else if (this.aim.cut) cmd({ c: 'ccut', id: this.aim.cut.id }); }
     else if (e.code === 'KeyF') { const f = m ? new THREE.Vector3(m.x, DEF[m.kind].h + 0.2, m.z) : this.aim.floor; if (f) game.link?.send({ t: 'mark', x: f.x, y: f.y + 0.15, z: f.z, text: m ? (m.fault ? `${DEF[m.kind].name} is broken` : DEF[m.kind].name) : 'Here' }); }
     else if (e.code === 'Enter') { e.preventDefault(); this.ui.chat(); }
   }
@@ -121,7 +130,7 @@ export class Controls {
     const on = (...c: string[]) => (c.some(k => this.keys.has(k)) ? 1 : 0), open = this.ui.isOpen();
     const f = open ? 0 : on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), s = open ? 0 : on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft');
     if (f || s) {
-      const run = on('ShiftLeft', 'ShiftRight') ? 1.55 : 1, v = 2.9 * run * ((me()?.coffee ?? 0) > 0 ? 1.4 : 1) * dt / Math.hypot(f, s), sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), stuck = this.solid(this.pos.x, this.pos.z);
+      const box = carried(), load = box ? [1, 0.55, 0.95][Math.min(2, box.holders.length)] : 1, run = on('ShiftLeft', 'ShiftRight') && !(box && box.holders.length < 2) ? 1.55 : 1, v = 2.9 * run * load * ((me()?.coffee ?? 0) > 0 ? 1.4 : 1) * dt / Math.hypot(f, s), sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), stuck = this.solid(this.pos.x, this.pos.z);
       const x = this.pos.x + (-sin * f + cos * s) * v, z = this.pos.z + (-cos * f - sin * s) * v, room = PLACES[w.location];
       if (stuck || !this.solid(x, this.pos.z)) this.pos.x = x;
       if (stuck || !this.solid(this.pos.x, z)) this.pos.z = z;
@@ -132,8 +141,8 @@ export class Controls {
     if ((this.sent -= dt) <= 0) { this.sent = 0.09; const r = (n: number) => Math.round(n * 100) / 100; game.link?.send({ t: 'move', x: r(this.pos.x), z: r(this.pos.z), yaw: r(this.yaw % (Math.PI * 2)), pitch: r(this.pitch) }); }
     this.look();
     // Holding E repairs step by step.
-    const m = this.aim.machine;
-    if (m?.fault && !open && !held() && this.keys.has('KeyE')) { this.repair += dt / REPAIR; if (this.repair >= 1) { this.repair = 0; cmd({ c: 'repair', id: m.id }); play('turn'); } } else this.repair = 0;
+    const m = this.aim.machine, spot = this.aim.spot;
+    if ((m?.fault || spot) && !open && !held() && !carried() && this.keys.has('KeyE')) { this.repair += dt / REPAIR; if (this.repair >= 1) { this.repair = 0; cmd(spot ? { c: 'fix', id: spot.id } : { c: 'repair', id: m!.id }); play('turn'); } } else this.repair = 0;
   }
   private look() {
     const w = game.world!, cam = this.view.camera, a: Aim = {}, p = this.placing, mine = held(); this.ray.setFromCamera(new THREE.Vector2(), cam); const ray = this.ray.ray;
@@ -146,6 +155,8 @@ export class Controls {
     }
     if (floor && floor.distanceTo(ray.origin) < near && Math.abs(floor.x) < room.w / 2 && Math.abs(floor.z) < room.d / 2) { a.floor = floor; a.machine = undefined; }
     if (!p && !mine) {
+      const box = carried(), try1 = (x: number, z: number, w: number, h: number) => { bx.min.set(x - w / 2, 0, z - w / 2); bx.max.set(x + w / 2, h, z + w / 2); const q = ray.intersectBox(bx, hit), l = q ? q.distanceTo(ray.origin) : 99; if (l >= near) return false; near = l; a.machine = undefined; a.floor = undefined; return true; };
+      if (!box) { for (const c of w.crates) if (try1(c.x, c.z, 1.1, 0.95)) { a.crate = c; a.spot = undefined; } for (const s of w.crisis?.spots ?? []) if (try1(s.x, s.z, 0.95, w.crisis!.type === 'flood' ? 0.35 : 1.35)) { a.spot = s; a.crate = undefined; } }
       const b = this.view.boardBox; if (b && !a.machine) { const q = ray.intersectBox(b, hit); if (q && q.distanceTo(ray.origin) < 9 && (!floor || q.distanceTo(ray.origin) < floor.distanceTo(ray.origin))) a.board = true; }
       if (a.floor) for (const c of w.cables) {
         const e = View.looseEnd(c); if (e && Math.hypot(e[0] - a.floor.x, e[1] - a.floor.z) < 0.35) { a.loose = c; break; }
@@ -156,18 +167,23 @@ export class Controls {
     this.aim = a;
     if (p) {
       const at = floor && floor.distanceTo(ray.origin) < 7 ? floor : ray.origin.clone().add(ray.direction.clone().setY(0).normalize().multiplyScalar(3.5));
-      p.x = Math.round(at.x * 4) / 4; p.z = Math.round(at.z * 4) / 4; p.why = placeProblem(w, p.kind, p.x, p.z, p.r, p.id ?? -1); if (!p.why && p.id === undefined && w.money < DEF[p.kind].price) p.why = `You need ${cash(DEF[p.kind].price)}.`;
+      p.x = Math.round(at.x * 4) / 4; p.z = Math.round(at.z * 4) / 4; p.why = placeProblem(w, p.kind, p.x, p.z, p.r, p.id ?? -1); const price = this.price(p); if (!p.why && p.id === undefined && w.money < price) p.why = `You need ${cash(price)}.`;
       this.view.showGhost(p.kind, p.x, p.z, p.r, !p.why);
     } else this.view.showGhost(null);
-    this.view.highlight(!p && a.machine ? a.machine : null);
+    this.view.highlight(!p && a.machine ? a.machine : null, a.crate ? { x: a.crate.x, z: a.crate.z, w: 1.2, h: 1 } : a.spot ? { x: a.spot.x, z: a.spot.z, w: 0.95, h: w.crisis?.type === 'flood' ? 0.35 : 1.4 } : undefined);
     const dir = ray.direction; this.view.handAt = !mine ? null : a.machine ? [ray.origin.x + dir.x * near, Math.max(0.1, ray.origin.y + dir.y * near), ray.origin.z + dir.z * near] : a.floor ? [Math.round(a.floor.x * 8) / 8, 0.04, Math.round(a.floor.z * 8) / 8] : [ray.origin.x + dir.x * 1.3, Math.max(0.3, 1.1 + dir.y), ray.origin.z + dir.z * 1.3];
   }
 
+  private price(p: { kind: string; carry?: boolean }) { return Math.round(DEF[p.kind].price * (p.carry ? 1 - CARRY_DISCOUNT : 1)); }
   /** Short help for what the player looks at. Each entry is a key and what it does. */
   prompts(): { title: string; info?: string; keys: [string, string][] } | null {
     const w = game.world; if (!w || this.ui.isOpen()) return null;
     const p = this.placing, c = held(), a = this.aim, m = a.machine;
-    if (p) return { title: p.id === undefined ? `${DEF[p.kind].name}, ${cash(DEF[p.kind].price)}` : `Move ${DEF[p.kind].name.toLowerCase()}`, info: p.why || (p.id === undefined ? undefined : 'Its cables come off.'), keys: [['Click', 'Place'], ['R', 'Turn'], ['X', 'Stop']] };
+    if (p) return { title: p.id === undefined ? `${DEF[p.kind].name}, ${cash(this.price(p))}` : `Move ${DEF[p.kind].name.toLowerCase()}`, info: p.why || (p.id === undefined ? p.carry ? 'Comes in a crate by the door. You carry it here.' : undefined : 'Its cables come off.'), keys: [['Click', p.carry ? 'Order it here' : 'Place'], ['R', 'Turn'], ...(p.id === undefined && this.canCarry(p.kind) ? [['T', p.carry ? 'Have it delivered' : 'Carry it yourself, 15% off'] as [string, string]] : []), ['X', 'Stop']] };
+    const box = carried();
+    if (box) return { title: `Carrying a ${DEF[box.kind].name.toLowerCase()}`, info: box.holders.length > 1 ? 'Together you walk at full speed.' : 'Alone you walk slowly. A friend can take the other side.', keys: [['E', 'Put it down']] };
+    if (a.crate) return { title: `Crate: ${DEF[a.crate.kind].name.toLowerCase()}`, info: 'Bring it to the green frame.', keys: [['E', a.crate.holders.length ? 'Help carry' : 'Lift'], ...(a.crate.holders.length ? [] : [['X', `Send back for ${cash(a.crate.price)}`] as [string, string]])] };
+    if (a.spot && w.crisis) { const q = CRISES[w.crisis.type]; return { title: q.spot, info: `Step ${a.spot.step + 1} of ${q.steps.length}`, keys: [['Hold E', q.steps[a.spot.step] ?? 'Finish']] }; }
     if (c) { const h = this.view.handAt, l = cableLength(route(w, c, h ? [h[0], h[2]] : undefined)); return { title: CABLE[c.kind].name, info: `${l.toFixed(1)} m, ${cash(l * CABLE[c.kind].price)}`, keys: m?.id === c.a ? [...(this.next(m, c) ? [['C', `Switch to ${CABLE[this.next(m, c)!].name.toLowerCase()}`] as [string, string]] : []), ['X', 'Put it back']] : m ? [['C', `Plug into ${DEF[m.kind].name.toLowerCase()}`], ['Q', 'Undo']] : [['C', 'Lay it here'], ['Q', 'Undo'], ['X', 'Put it down']] }; }
     if (a.loose) return { title: `Loose ${CABLE[a.loose.kind].name.toLowerCase()}`, keys: [['C', 'Pick up']] };
     if (a.board) return { title: 'Mission Board', keys: [['E', 'Open']] };

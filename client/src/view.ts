@@ -15,6 +15,7 @@ import { store } from './net';
 import { bot, drone, type Bot } from './world/bot';
 import { buildMachine, drawFace, looksLike, modeColor, rackFace } from './world/machines';
 import { glow, time } from './world/materials';
+import { crateArt, spotArt, targetArt } from './world/props';
 import { buildPlace, type Room } from './world/places';
 import { bake, cable, fromChunks, mesh, type Chunk, type Screen, type V3 } from './world/shapes';
 
@@ -31,6 +32,7 @@ export class View {
   private machines = new Map<number, Shown>(); private cables = new Map<number, { root: THREE.Group; key: string }>(); private walkers = new Map<string, Walker>();
   private chunks = new Map<string, Chunk[]>(); private ghost: { root: THREE.Group; kind: string } | null = null;
   private lights: THREE.PointLight[] = []; private frame = 0; private shownWorld: World | null = null; private rev = -1;
+  private props = new Map<string, { root: THREE.Object3D; x: number; z: number }>();
   numbers = new Map<number, number>();
   tint = { ok: new THREE.MeshBasicMaterial({ color: '#45f0a0', transparent: true, opacity: 0.4, depthWrite: false }), no: new THREE.MeshBasicMaterial({ color: '#ff5a4a', transparent: true, opacity: 0.4, depthWrite: false }) };
   private outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
@@ -99,6 +101,10 @@ export class View {
       if (who && !s.person) { s.person = bot(STAFF_COLOR[m.worker!.role], 1); s.person.root.position.set(0, 0, -0.38); s.root.add(s.person.root); }
     }
     for (const [id, s] of this.machines) if (!seen.has(id)) { this.scene.remove(s.root); this.machines.delete(id); }
+    const keep = new Set<string>(), prop = (key: string, x: number, z: number, make: () => THREE.Object3D, r = 0) => { keep.add(key); let q = this.props.get(key); if (!q) { const root = make(); root.position.set(x, 0, z); root.rotation.y = r; this.scene.add(root); this.props.set(key, q = { root, x, z }); } q.x = x; q.z = z; };
+    for (const c of w.crates) { prop(`crate${c.id}`, c.x, c.z, () => crateArt(c.kind)); prop(`to${c.id}`, c.tx, c.tz, () => targetArt(c)); }
+    if (w.crisis) for (const s of w.crisis.spots) prop(`spot${w.crisis.type}${s.id}:${s.x}:${s.z}`, s.x, s.z, () => spotArt(w.crisis!.type));
+    for (const [key, q] of this.props) if (!keep.has(key)) { this.scene.remove(q.root); this.props.delete(key); }
     const have = new Set<number>();
     for (const c of w.cables) { have.add(c.id); if (c.holder === null || c.b !== null) this.lay(w, c); }
     for (const [id, c] of this.cables) if (!have.has(id)) this.unlay(id, c);
@@ -130,8 +136,8 @@ export class View {
     this.ghost.root.position.set(x, 0, z); this.ghost.root.rotation.y = r * Math.PI / 2;
     const mat = ok ? this.tint.ok : this.tint.no; this.ghost.root.traverse(o => { if (o instanceof THREE.Mesh) o.material = mat; });
   }
-  highlight(m: Machine | null) {
-    this.outline.visible = !!m; if (!m) return;
+  highlight(m: Machine | null, at?: { x: number; z: number; w: number; h: number }) {
+    this.outline.visible = !!m || !!at; if (at) { this.outline.scale.set(at.w, at.h, at.w); this.outline.position.set(at.x, at.h / 2, at.z); return; } if (!m) return;
     const d = DEF[m.kind], [sx, sz] = size(d, m.r); this.outline.scale.set(sx + 0.04, d.h + 0.03, sz + 0.04); this.outline.position.set(m.x, d.h / 2, m.z);
   }
 
@@ -145,7 +151,7 @@ export class View {
       q.yaw += Math.atan2(Math.sin(to.yaw - q.yaw), Math.cos(to.yaw - q.yaw)) * k;
       q.root.position.set(q.x, y, q.z); q.root.rotation.y = q.yaw; q.bot?.animate(t, q.moving > 0, working, to.pitch); q.target = to; return q;
     };
-    for (const p of game.players) if (p.id !== game.you) { const holds = w.cables.some(c => c.holder === p.id); step(p.id, p.color + p.face, () => { const b = bot(p.color, p.face); return { root: b.root, bot: b }; }, { x: p.x, z: p.z, yaw: p.yaw + Math.PI, pitch: p.pitch }, 0, holds); }
+    for (const p of game.players) if (p.id !== game.you) { const holds = w.cables.some(c => c.holder === p.id) || w.crates.some(c => c.holders.includes(p.id)); step(p.id, p.color + p.face, () => { const b = bot(p.color, p.face); return { root: b.root, bot: b }; }, { x: p.x, z: p.z, yaw: p.yaw + Math.PI, pitch: p.pitch }, 0, holds); }
     for (const h of w.helpers) {
       const home = w.machines.find(m => m.id === h.id), job = w.machines.find(m => m.id === h.job); if (!home?.worker) continue;
       const fly = home.worker.role === 'drone', id = `h${h.id}`, old = this.walkers.get(id), at = job ?? home, dx = at.x - h.x, dz = at.z - h.z, far = Math.hypot(h.x - (old?.x ?? h.x), h.z - (old?.z ?? h.z)) > 0.15;
@@ -183,6 +189,13 @@ export class View {
       const mine = held(); if (mine && this.handAt) this.lay(w, mine, this.handAt, this.handPlug ?? undefined);
       for (const c of w.cables) if (c.holder && c.holder !== game.you) { const p = game.players.find(q => q.id === c.holder); if (p) { const q = this.where(p); this.lay(w, c, [q.x - Math.sin(p.yaw) * 0.45, 0.45, q.z - Math.cos(p.yaw) * 0.45]); } }
       this.people(w, t, dt);
+      for (const c of w.crates) {
+        const q = this.props.get(`crate${c.id}`); if (!q) continue;
+        const mine = c.holders.includes(game.you), k = 1 - Math.exp(-dt * (mine ? 9 : 7)); let x = q.x, z = q.z;
+        // The own hand is known at once. Friends are averaged in, as on the server.
+        if (mine) { const all = c.holders.map(id => { if (id === game.you) return { x: this.camera.position.x, z: this.camera.position.z, yaw: this.camera.rotation.y }; const p = game.players.find(o => o.id === id); return p ?? { x: q.x, z: q.z, yaw: 0 }; }); x = all.reduce((s, p) => s + p.x - Math.sin(p.yaw) * 0.85, 0) / all.length; z = all.reduce((s, p) => s + p.z - Math.cos(p.yaw) * 0.85, 0) / all.length; }
+        q.root.position.x += (x - q.root.position.x) * k; q.root.position.z += (z - q.root.position.z) * k; const up = c.holders.length ? 0.28 + Math.sin(t * 7) * 0.02 : 0; q.root.position.y += (up - q.root.position.y) * k;
+      }
       if (t - this.boardAt > 1) { this.boardAt = t; this.drawBoard(w); }
       for (const s of this.machines.values()) if (s.alarm.visible) s.alarm.scale.setScalar(0.8 + Math.abs(Math.sin(t * 5)) * 0.6);
       if (this.frame % 10 === 1) {

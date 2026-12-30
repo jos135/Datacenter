@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DEF, GENRES, PLACES } from '../../shared/catalog.ts';
 import { LEVELS } from '../../shared/campaign.ts';
 import { apply } from '../../shared/commands.ts';
+import { CRISES, spiritBoost } from '../../shared/crew.ts';
 import { applyPatch } from '../../shared/diff.ts';
 import { newWorld, tick } from '../../shared/sim.ts';
 import type { ToClient } from '../../shared/room.ts';
@@ -70,7 +71,7 @@ function party(kind: string, title: string, text: string, big = false) {
   p.hidden = true; void p.offsetWidth; p.hidden = false; clearTimeout(partyEnd); partyEnd = window.setTimeout(() => { p.hidden = true; }, 6500); confetti();
 }
 const bits: { m: THREE.Mesh; v: THREE.Vector3; spin: number; life: number }[] = [], bitGeo = new THREE.PlaneGeometry(0.05, 0.08), bitMats = ['#ff5fae', '#49d9e8', '#ffb13d', '#5fe08f', '#a87bff'].map(color => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
-function confetti() { const d = new THREE.Vector3(); view.camera.getWorldDirection(d); for (let i = 0; i < 120; i++) { const m = new THREE.Mesh(bitGeo, bitMats[i % 5]); m.position.copy(view.camera.position).addScaledVector(d, 2.2).add(new THREE.Vector3((Math.random() - 0.5) * 3.4, 0.6 + Math.random(), (Math.random() - 0.5) * 3.4)); view.scene.add(m); bits.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 1.6, (Math.random() - 0.5) * 1.6), spin: Math.random() * 9, life: 3 + Math.random() * 2 }); } }
+function confetti(n = 120) { const d = new THREE.Vector3(); view.camera.getWorldDirection(d); for (let i = 0; i < n; i++) { const m = new THREE.Mesh(bitGeo, bitMats[i % 5]); m.position.copy(view.camera.position).addScaledVector(d, 2.2).add(new THREE.Vector3((Math.random() - 0.5) * 3.4, 0.6 + Math.random(), (Math.random() - 0.5) * 3.4)); view.scene.add(m); bits.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 1.6, (Math.random() - 0.5) * 1.6), spin: Math.random() * 9, life: 3 + Math.random() * 2 }); } }
 
 function event(e: GameEvent) {
   play(e.sound);
@@ -82,7 +83,8 @@ function event(e: GameEvent) {
     else party('New location', PLACES.find(x => e.text.includes(x.name.toLowerCase()))?.name ?? '', 'Everything came along and stands where you left it. Enjoy the space.', true);
     return;
   }
-  if (e.text) ui.toast(e.text, e.type);
+  if (e.type === 'five') confetti(40);
+  if (e.text) ui.toast(e.text, e.type === 'crisis' ? 'bad' : e.type === 'five' ? 'good' : e.type);
 }
 const marks: { el: HTMLElement; at: THREE.Vector3; until: number }[] = [];
 function message(m: ToClient) {
@@ -142,6 +144,8 @@ function tags() {
   const put = (id: string, text: string, cls: string, color: string, x: number, y: number, z: number) => { keep.add(id); let el = tagEls.get(id); if (!el) { el = document.createElement('div'); $('tags').append(el); tagEls.set(id, el); } if (el.textContent !== text) el.textContent = text; el.className = `tag ${cls}`; el.style.borderLeft = color ? `4px solid ${color}` : ''; pin(el, x, y, z); };
   for (const p of game.players) if (p.id !== game.you) { const q = view.where(p); put(p.id, p.name, '', p.color, q.x, 1.62, q.z); }
   for (const m of w.machines) if (m.fault) put(`f${m.id}`, `${DEF[m.kind].name} is broken`, 'alarm', '', m.x, DEF[m.kind].h + 0.45, m.z);
+  for (const s of w.crisis?.spots ?? []) put(`s${s.id}`, CRISES[w.crisis!.type].spot, 'alarm', '', s.x, w.crisis!.type === 'flood' ? 0.7 : 1.65, s.z);
+  for (const c of w.crates) put(`c${c.id}`, `${DEF[c.kind].name}${c.holders.length === 1 ? ', needs a hand' : ''}`, 'mark', '', c.x, 1.35, c.z);
   for (const [id, el] of tagEls) if (!keep.has(id)) { el.remove(); tagEls.delete(id); }
   const now = performance.now(); for (const q of [...marks]) if (now > q.until) { q.el.remove(); marks.splice(marks.indexOf(q), 1); } else pin(q.el, q.at.x, q.at.y + 0.1, q.at.z);
 }
@@ -149,14 +153,16 @@ const html = (id: string, text: string) => { const el = $(id); if (el.dataset.h 
 function hud() {
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
   html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}`);
-  html('stats', `<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
+  html('stats', `<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
   const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => b.age - a.age).slice(0, 4);
   html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''}"><span>${u.text}</span><b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
+  const cr = w.crisis; $('crisis').hidden = !cr;
+  if (cr) html('crisis', `<span>${clock(cr.left)}</span><strong>${CRISES[cr.type].name}</strong><p>${CRISES[cr.type].about}</p><div class="bar"><i style="width:${(1 - cr.spots.length / cr.total) * 100}%;background:var(--green)"></i></div><small>${cr.total - cr.spots.length} of ${cr.total} fixed. Hold E at each one${game.players.length > 1 ? ', and split up for a team bonus' : ''}.</small>`);
   setHum(w.machines.filter(m => m.s?.on).length);
 }
 function prompt() {
   const p = controls.prompts(), el = $('prompt'); el.hidden = !p; $('cross').hidden = ui.isOpen(); if (!p) return;
-  html('prompt', `<strong>${esc(p.title)}</strong>${p.info ? `<p>${esc(p.info)}</p>` : ''}<div>${p.keys.map(([k, t]) => `<span><kbd>${esc(k)}</kbd> ${esc(t)}</span>`).join('')}</div>${game.world && controls.aim.machine?.fault ? '<div id="hold" class="bar"><i></i></div>' : ''}`);
+  html('prompt', `<strong>${esc(p.title)}</strong>${p.info ? `<p>${esc(p.info)}</p>` : ''}<div>${p.keys.map(([k, t]) => `<span><kbd>${esc(k)}</kbd> ${esc(t)}</span>`).join('')}</div>${game.world && (controls.aim.machine?.fault || controls.aim.spot) ? '<div id="hold" class="bar"><i></i></div>' : ''}`);
   const bar = document.querySelector<HTMLElement>('#hold i'); if (bar) bar.style.width = `${controls.repair * 100}%`;
 }
 

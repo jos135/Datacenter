@@ -1,6 +1,7 @@
 import { aiDemand, BAYS, CORE, DEF, FAULTS, GENRE, GENRES, HALF_LIFE, KINDS, minSeconds, modelWork, PART, RATE, ROLES, SCOPES } from './catalog.ts';
 import { goalsDone, LEVELS } from './campaign.ts';
-import type { Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
+import { andList, CRISES, CRISIS_SLOWDOWN, spiritBoost, stat, tickCrew, together } from './crew.ts';
+import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
 export type Emit = (e: GameEvent) => void;
 
@@ -19,6 +20,7 @@ export function newWorld(name: string, seed = 1): World {
     trend: { kind: 'game', genre: 'farm', left: 420 }, known: {},
     counts: { launches: { app: 0, game: 0, saas: 0 }, biggest: -1, best: 0, updates: 0, repairs: 0, streak: 0 },
     coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, nextFault: 60,
+    crates: [], crisis: null, nextCrisis: 240, spirit: 0, fiveIn: 0, crew: [],
   };
 }
 
@@ -68,6 +70,7 @@ function utilities(w: World, dt: number, emit: Emit) {
       }
     }
   }
+  if (w.crisis) { const map = share[({ p: 'power', c: 'coolant', n: 'network' } as const)[CRISES[w.crisis.type].hits]]; for (const [id, v] of map) map.set(id, v * CRISIS_SLOWDOWN); }
   let total = 0, kw = 0;
   const pool = { build: 0, rent: 0, mine: 0, train: 0, ai: 0 };
   for (const m of racks) {
@@ -88,10 +91,12 @@ function breakIt(w: World, m: Machine, emit: Emit, text?: string) {
 
 export function repairStep(w: World, m: Machine, emit: Emit, who: string) {
   if (!m.fault) return;
-  m.fault.step++;
+  m.fault.step++; const by = m.fault.by ??= []; if (!by.includes(who)) by.push(who);
   if (m.fault.step >= FAULTS[m.fault.type].steps.length) {
     delete m.fault; w.counts.repairs++;
-    emit({ type: 'good', text: `${who} repaired the ${DEF[m.kind].name.toLowerCase()}.`, sound: 'fixed' });
+    const people = by.filter(n => !w.machines.some(q => q.worker?.name === n)); for (const n of people) stat(w, n).repairs++;
+    if (people.length) together(w, people, people.length > 1 ? 9 : 3);
+    emit({ type: 'good', text: `${andList(by)} repaired the ${DEF[m.kind].name.toLowerCase()}.`, sound: 'fixed' });
   }
 }
 
@@ -130,7 +135,7 @@ function launch(w: World, p: Project, emit: Emit) {
   emit({ type: 'good', text: `${p.name} launched and scores ${score}. ${review}`, sound: 'launch' });
 }
 
-export const projectSpeed = (w: World) => 1 + 0.06 * Math.min(8, staff(w, 'developer'));
+export const projectSpeed = (w: World) => (1 + 0.06 * Math.min(8, staff(w, 'developer'))) * spiritBoost(w);
 
 function helpers(w: World, dt: number, emit: Emit) {
   const homes = w.machines.filter(m => m.worker?.role === 'technician' || m.worker?.role === 'drone');
@@ -150,7 +155,7 @@ function helpers(w: World, dt: number, emit: Emit) {
 }
 
 /** Moves the whole company forward by dt seconds. */
-export function tick(w: World, dt: number, emit: Emit) {
+export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   w.clock += dt;
   const { pool, kw, running } = utilities(w, dt, emit);
 
@@ -209,6 +214,7 @@ export function tick(w: World, dt: number, emit: Emit) {
     }
   }
   helpers(w, dt, emit);
+  tickCrew(w, dt, players, emit);
 
   if (!w.finished && goalsDone(w)) {
     const l = LEVELS[w.level - 1];
