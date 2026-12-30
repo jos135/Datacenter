@@ -74,8 +74,10 @@ function hall(g: THREE.Group, fixed: THREE.Group, index: number, w: number, d: n
 export function buildPlace(index: number, company = ''): Room {
   const { w, d, h } = PLACES[index], root = new THREE.Group(), fixed = new THREE.Group();
   if (index === 0) garage(root, fixed, w, d, h); else hall(root, fixed, index, w, d, h);
-  const scale = [1, 1.5, 2, 2.8][index], bw = 2.25 * scale, bh = 1.27 * scale, x = index ? 0 : -3.1, y = index ? h / 2 + 0.55 : 1.75;
-  fixed.add(box(bw + 0.1, bh + 0.1, 0.07, M.dark, [x, y, -d / 2 + 0.06], 0.03));
+  const scale = [1, 1.5, 2, 2.8][index], bw = 2.25 * scale, bh = 1.27 * scale, y = [1.75, h / 2 + 0.55, h / 2 + 0.4, h / 2 + 0.55][index];
+  // The board keeps clear of the columns, 4 metres apart: between two in the warehouse, and on the front of them in the larger halls, where it is wider than the gap.
+  const x = [-3.1, -0.5, 0, -1][index], z = -d / 2 + (index > 1 ? 0.18 : 0);
+  fixed.add(box(bw + 0.1, bh + 0.1, 0.07, M.dark, [x, y, z + 0.06], 0.03));
   // Posters and the name of the company hang above the machines, so that they never stand in the way.
   if (index === 0) ([[2.6, 2.05, d / 2 - 0.02, Math.PI, 0], [3.4, 2.05, d / 2 - 0.02, Math.PI, 1], [w / 2 - 0.02, 2.2, 1.4, -Math.PI / 2, 2], [-w / 2 + 0.02, 2.2, -2.2, Math.PI / 2, 3]] as const).forEach(([px, py, pz, ry, i]) => { const p = poster(i, 0.55); p.position.set(px, py, pz); p.rotation.y = ry; fixed.add(p); });
   else for (let i = 0; i < 2 + index * 2; i++) { const p = poster(i, 1.2); p.position.set(-w / 2 + 5 + i * 4, 2.3, d / 2 - 0.02); p.rotation.y = Math.PI; fixed.add(p); }
@@ -84,6 +86,6 @@ export function buildPlace(index: number, company = ''): Room {
   if (index) { const paint = std('#e8b22c', 0.8); for (const z of [-1, 1]) for (let x = -w / 2 + 1.5; x < w / 2 - 1.5; x += 1.4) { const l = box(0.9, 0.004, 0.09, paint, [x, 0.003, z * (d / 2 - 1.1)]); l.castShadow = false; fixed.add(l); } }
   root.add(fromChunks(bake(fixed)));
   const sky: [THREE.Light, number][] = []; root.traverse(o => { if (o instanceof THREE.HemisphereLight || o instanceof THREE.DirectionalLight) sky.push([o, o.intensity]); });
-  const board = screen(bw, bh, 1080 / bw, () => {}, 0.95); board.position.set(x, y, -d / 2 + 0.11); root.add(board);
-  return { root, day: k => { for (const [l, full] of sky) l.intensity = full * (0.62 + 0.38 * k); }, board, boardBox: new THREE.Box3(new THREE.Vector3(x - bw / 2, y - bh / 2, -d / 2), new THREE.Vector3(x + bw / 2, y + bh / 2, -d / 2 + 0.15)) };
+  const board = screen(bw, bh, 1080 / bw, () => {}, 0.95); board.position.set(x, y, z + 0.11); root.add(board);
+  return { root, day: k => { for (const [l, full] of sky) l.intensity = full * (0.62 + 0.38 * k); }, board, boardBox: new THREE.Box3(new THREE.Vector3(x - bw / 2, y - bh / 2, -d / 2), new THREE.Vector3(x + bw / 2, y + bh / 2, z + 0.15)) };
 }
