@@ -76,8 +76,10 @@ function event(e: GameEvent) {
   play(e.sound);
   if (e.type === 'win') { party('The campaign is complete', 'Gigawatt', e.text, true); return; }
   if (e.type === 'level') {
-    const w = game.world!, l = LEVELS[w.level - 1];
-    if (e.text.startsWith('Level')) party(`Level ${w.level}`, l.name, l.story); else party('New location', PLACES[w.location].name, 'Everything came along and stands where you left it. Enjoy the space.', true);
+    // The event can arrive before the matching world update, so read it from the event itself.
+    const n = Number(/^Level (\d+)/.exec(e.text)?.[1]), l = LEVELS[n - 1];
+    if (l) party(`Level ${n}`, l.name, l.story);
+    else party('New location', PLACES.find(x => e.text.includes(x.name.toLowerCase()))?.name ?? '', 'Everything came along and stands where you left it. Enjoy the space.', true);
     return;
   }
   if (e.text) ui.toast(e.text, e.type);
