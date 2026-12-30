@@ -4,13 +4,15 @@ import { pendant, shelf, workbench } from './machines';
 import { brickWall, floorMat, glow, M, std, tileMat } from './materials';
 import { poster } from './decor';
 import { outside } from './sky';
+import { HATCH } from '../../../shared/feud.ts';
+import { neighbourhood, type Hatch } from './hooligans';
 import { bake, box, cyl, fromChunks, mesh, screen, type Screen, type V3 } from './shapes';
 
-export interface Room { root: THREE.Group; board: Screen; boardBox: THREE.Box3; /** Follows the light outside, from 0 at night to 1 by day. */ day: (light: number) => void }
+export interface Room { root: THREE.Group; board: Screen; boardBox: THREE.Box3; /** Follows the light outside, from 0 at night to 1 by day. */ day: (light: number) => void; hatch: Hatch }
 
 function garage(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: number) {
   const floor = mesh(new THREE.PlaneGeometry(w, d), floorMat(w, d), [0, 0, 0], false); floor.rotation.x = -Math.PI / 2; g.add(floor);
-  walls(g, fixed, w, d, h, (len) => brickWall(len, h));
+  walls(g, fixed, w, d, h, (len) => brickWall(len, h), HATCH[0]);
   const roof = mesh(new THREE.PlaneGeometry(w, d), std('#4a3322', 0.95), [0, h, 0], false); roof.rotation.x = Math.PI / 2; g.add(roof);
   for (let x = -w / 2 + 0.6; x < w / 2; x += 1.3) fixed.add(box(0.12, 0.24, d, M.beam, [x, h - 0.12, 0], 0.01));
   fixed.add(box(w, 0.2, 0.16, M.beam, [0, h - 0.32, 0.4], 0.01));
@@ -35,9 +37,15 @@ function garage(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: num
   const l = new THREE.PointLight('#ff9a62', 2, 4, 2); l.position.set(-w / 2 + 0.9, 1.8, 0.7); g.add(l);
 }
 
-function walls(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: number, mat: (len: number) => THREE.Material, foot: THREE.Material = M.dark, footH = 0.16) {
+/** A wall with an opening. Its texture lies the same way as on a whole wall. */
+function holed(len: number, h: number, q: typeof HATCH[0]) {
+  const s = new THREE.Shape([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => new THREE.Vector2(x * len / 2, y * h / 2))), l = q.z - q.w / 2, r = q.z + q.w / 2, b = q.low - h / 2, t = q.high - h / 2;
+  s.holes.push(new THREE.Path([[l, b], [l, t], [r, t], [r, b]].map(([x, y]) => new THREE.Vector2(x, y))));
+  const g = new THREE.ShapeGeometry(s), p = g.attributes.position; for (let i = 0; i < p.count; i++) g.attributes.uv.setXY(i, p.getX(i) / len + 0.5, p.getY(i) / h + 0.5); return g;
+}
+function walls(g: THREE.Group, fixed: THREE.Group, w: number, d: number, h: number, mat: (len: number) => THREE.Material, hole: typeof HATCH[0], foot: THREE.Material = M.dark, footH = 0.16) {
   for (const [len, x, z, ry] of [[w, 0, -d / 2, 0], [w, 0, d / 2, Math.PI], [d, -w / 2, 0, Math.PI / 2], [d, w / 2, 0, -Math.PI / 2]]) {
-    const q = mesh(new THREE.PlaneGeometry(len, h), mat(len), [x, h / 2, z], false); q.rotation.y = ry; g.add(q);
+    const q = mesh(x > 0 ? holed(len, h, hole) : new THREE.PlaneGeometry(len, h), mat(len), [x, h / 2, z], false); q.rotation.y = ry; g.add(q);
     const b = box(len, footH, 0.06, foot, [x, footH / 2, z], 0.01); b.rotation.y = ry; fixed.add(b);
   }
 }
@@ -50,7 +58,7 @@ function hall(g: THREE.Group, fixed: THREE.Group, index: number, w: number, d: n
     { wall: '#cfd6e4', foot: '#1d2438', beam: '#37456b', strip: '#ff9ed1', floor: tileMat(w, d), sky: '#eef0ff', ground: '#4a4b63', sun: '#ffe6d2', power: 2, hemi: 1.2 },
   ][index - 1];
   const floor = mesh(new THREE.PlaneGeometry(w, d), s.floor, [0, 0, 0], false); floor.rotation.x = -Math.PI / 2; g.add(floor);
-  walls(g, fixed, w, d, h, () => std(s.wall, 0.85), std(s.foot, 0.7), index === 1 ? 1.1 : 0.4);
+  walls(g, fixed, w, d, h, () => std(s.wall, 0.85), HATCH[index], std(s.foot, 0.7), index === 1 ? 1.1 : 0.4);
   const roof = mesh(new THREE.PlaneGeometry(w, d), std('#23282f', 0.95), [0, h, 0], false); roof.rotation.x = Math.PI / 2; g.add(roof);
   const beam = std(s.beam, 0.55, 0.2), strip = glow(s.strip, 2.4), lamp = glow('#ffffff', 3.2);
   const quiet = (o: THREE.Mesh) => { o.castShadow = false; fixed.add(o); };
@@ -85,7 +93,8 @@ export function buildPlace(index: number, company = ''): Room {
   // Painted lanes on the floor of the halls
   if (index) { const paint = std('#e8b22c', 0.8); for (const z of [-1, 1]) for (let x = -w / 2 + 1.5; x < w / 2 - 1.5; x += 1.4) { const l = box(0.9, 0.004, 0.09, paint, [x, 0.003, z * (d / 2 - 1.1)]); l.castShadow = false; fixed.add(l); } }
   root.add(fromChunks(bake(fixed)));
+  const at = HATCH[index], hatch = neighbourhood(at.w, at.low, at.high); hatch.root.position.set(w / 2, 0, at.z); hatch.root.rotation.y = -Math.PI / 2; root.add(hatch.root);
   const sky: [THREE.Light, number][] = []; root.traverse(o => { if (o instanceof THREE.HemisphereLight || o instanceof THREE.DirectionalLight) sky.push([o, o.intensity]); });
   const board = screen(bw, bh, 1080 / bw, () => {}, 0.95); board.position.set(x, y, z + 0.11); root.add(board);
-  return { root, day: k => { for (const [l, full] of sky) l.intensity = full * (0.62 + 0.38 * k); }, board, boardBox: new THREE.Box3(new THREE.Vector3(x - bw / 2, y - bh / 2, -d / 2), new THREE.Vector3(x + bw / 2, y + bh / 2, z + 0.15)) };
+  return { root, hatch, day: k => { for (const [l, full] of sky) l.intensity = full * (0.62 + 0.38 * k); }, board, boardBox: new THREE.Box3(new THREE.Vector3(x - bw / 2, y - bh / 2, -d / 2), new THREE.Vector3(x + bw / 2, y + bh / 2, z + 0.15)) };
 }

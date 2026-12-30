@@ -6,6 +6,7 @@ import { labName, labPick, labSell, labStart, labStop, labUse, SHARES } from './
 import { COUNTDOWN, MIND, ROCKETS, SWARM } from './orbit.ts';
 import { choosePerk, fx, study } from './research.ts';
 import { HATS } from './style.ts';
+import { ask, bass, host, knock, startBattle } from './feud.ts';
 import { planUpgrades } from './upgrade.ts';
 import { planCopy } from './copy.ts';
 import { dropPos, planTray, TRAY, trayInWay, trayLength, trayWay, usesTray } from './trays.ts';
@@ -149,7 +150,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
     case 'study': { const why = study(w, String(c.id)); if (why) no(why); emit({ type: 'good', text: 'A bright idea! Research complete.', sound: 'level' }); return; }
     case 'perk': { const why = choosePerk(w, String(c.id)); if (why) no(why); emit({ type: 'good', text: 'This is who you are now.', sound: 'level' }); return; }
     case 'hat': {
-      if (c.id && !w.hats.includes(String(c.id))) { const q = HATS.find(x => x.id === c.id) ?? no('Unknown hat.'); pay(w, q.price); w.hats.push(q.id); emit({ type: 'toast', text: `New in the wardrobe: ${q.name}.`, sound: 'cash' }); }
+      if (c.id && !w.hats.includes(String(c.id))) { const q = HATS.find(x => x.id === c.id) ?? no('Unknown hat.'); if (q.gift) no(q.gift); pay(w, q.price); w.hats.push(q.id); emit({ type: 'toast', text: `New in the wardrobe: ${q.name}.`, sound: 'cash' }); }
       me.hat = c.id ? String(c.id) : undefined; stat(w, me.name).hat = me.hat;
       return;
     }
@@ -160,6 +161,11 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       w.fiveIn = 60; together(w, mates, mates.length > 1 ? 5 : 2); emit({ type: 'good', text: `${mates.length > 1 ? `${mates.slice(0, -1).join(', ')} and ${mates.at(-1)} play` : `${me.name} plays`} a round. Team spirit goes up.`, sound: 'game' });
       return;
     }
+    case 'knock': { const why = knock(w, me, emit); if (why) no(why); return; }
+    case 'host': { const why = host(w, c.on === true, emit); if (why) no(why); return; }
+    case 'battle': { const why = startBattle(w, me, emit); if (why) no(why); return; }
+    case 'bass': { const why = bass(w, me, c.q); if (why) no(why); return; }
+    case 'ask': { const why = ask(w, c.v); if (why) no(why); return; }
     case 'fix': { const why = fixSpot(w, me, int(c.id, 1, 99), emit); if (why) no(why); return; }
     case 'five': {
       const near = players.filter(p => p.id !== me.id).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];

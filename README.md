@@ -32,6 +32,7 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | 4, 5, 6 | Wave, dance or cheer |
 | Space | Jump, also onto low machines |
 | L | AI lab, from level 2. In the lab, 1, 2 and 3 answer a question |
+| N | The neighbours, from level 2. E at the right wall knocks |
 | O | Orbit view, from level 13 |
 | V | See your own robot |
 | B | Shop |
@@ -43,6 +44,7 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 - Cable trays (Shop, Trays tab, from level 2) hang from the ceiling. New cables run over them by themselves when a tray passes within 1.5 meters of both machines. Click on the floor while you pull a cable to keep it on the floor.
 - Copy a whole rack with K. Parts, job and cables come along if a splitter on the same line has a free socket.
 - The Racks tab divides racks over jobs. Regular customers (from level 5, Market tab) use the racks set to Rental.
+- The neighbours play hardbass. Walk to the hatch in the right wall to see them. Knock back as often as they do and they stop, host their radio for free to become friends, or beat them in a bass battle with a speaker from the shop.
 - Developers can release updates by themselves. Switch it on in the Products tab.
 
 ## Develop
@@ -60,5 +62,5 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 - `shared`: the rules, campaign and prices. The server and solo mode use the same code.
 - `server`: multiplayer, invite code and saves.
 - `client`: the 3D world and menus. All art and sound is made in code.
-  The neighbours' hardbass is in `client/src/neighbours.ts`: about 3.5 minutes of music, then 100 seconds of quiet.
+  The neighbours' hardbass is in `client/src/neighbours.ts`: about 3.5 minutes of music, then 100 seconds of quiet. The rules of the feud are in `shared/feud.ts`.
 - `deploy`: Caddy config and steps for hosting at home.

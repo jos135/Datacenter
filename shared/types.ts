@@ -29,6 +29,14 @@ export interface Regular { id: number; name: string; need: number; terms: number
 /** A machine in a box, on its way to the place (tx, tz) where it will stand. */
 export interface Crate { id: number; kind: string; x: number; z: number; tx: number; tz: number; r: number; price: number; holders: string[]; by: string[] }
 export interface Crisis { type: string; left: number; total: number; spots: { id: number; x: number; z: number; step: number }[]; by: string[] }
+/** The story with the neighbours. `mood` goes from 0 to 100, `rest` counts parties that they skip, `wish` is the volume that friends asked for. */
+export interface Feud {
+  mood: number; volume: 0 | 1 | 2; rest: number; wish: 0 | 1 | 2; host: boolean; friends: boolean; wins: number; battles: number; calmed: number;
+  /** Goes up with every knock, so that all players hear it. */ knocks: number; hello: number; /** The clock time from which a new battle is possible. */ next: number; place: number; met: boolean;
+  /** They knocked `n` times and wait until the team has done the same. */ answer: { id: number; n: number; got: number; wait: number; left: number; by: string[] } | null;
+  /** A bass battle. `push` is 100 when you win at once. `hits` has the clock time of the last hit of each player. */ duel: { left: number; push: number; hits: Record<string, number> } | null;
+  say: string;
+}
 export interface CrewStat { name: string; repairs: number; cables: number; carried: number; crises: number; helped: number; hat?: string }
 export interface Helper { id: number; x: number; z: number; job: number | null; wait: number; /** The corners it still has to pass. */ way?: Vec2[] }
 export interface World {
@@ -47,7 +55,7 @@ export interface World {
   research: { points: number; done: string[] }; perks: string[]; hats: string[];
   lab: { run: LabRun | null; models: LabModel[]; sold: Record<string, { n: number; at: number }>; trained: number; best: number; share: number };
   /** Developers start updates by themselves. */ auto: { updates: boolean };
-  regulars: Regular[]; nextRegular: number; awards: string[];
+  regulars: Regular[]; nextRegular: number; awards: string[]; feud: Feud;
 }
 export interface Player { id: string; name: string; color: string; face: number; x: number; z: number; yaw: number; pitch: number; coffee: number; hat?: string; /** Height above the floor while jumping. */ y?: number }
 export type GameEvent = { type: 'toast' | 'good' | 'bad' | 'level' | 'win' | 'crisis' | 'five'; text: string; sound?: string; to?: string };
@@ -80,4 +88,5 @@ export type Command =
   | { c: 'coffee'; id: number } | { c: 'repair'; id: number }
   | { c: 'order'; kind: string; x: number; z: number; r: number } | { c: 'lift'; id: number } | { c: 'crateBack'; id: number }
   | { c: 'labStart'; type: string; size: number; data: string; name?: string } | { c: 'labName'; id: number; name: string } | { c: 'labShare'; share: number } | { c: 'labPick'; card: string; pick: number } | { c: 'labStop' } | { c: 'labSell'; id: number } | { c: 'labUse'; id: number; product: number }
+  | { c: 'knock' } | { c: 'host'; on: boolean } | { c: 'battle' } | { c: 'bass'; q: number } | { c: 'ask'; v: number }
   | { c: 'fix'; id: number } | { c: 'five' } | { c: 'accept'; id: number } | { c: 'refuse'; id: number } | { c: 'study'; id: string } | { c: 'perk'; id: string } | { c: 'hat'; id: string } | { c: 'play'; id: number };
