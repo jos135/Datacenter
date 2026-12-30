@@ -1,6 +1,7 @@
 import { apply, Refused } from './commands.ts';
 import { Differ, type Patch } from './diff.ts';
 import { tick } from './sim.ts';
+import { EMOTES } from './style.ts';
 import type { Command, GameEvent, Player, World } from './types.ts';
 
 export const MAX_PLAYERS = 4;
@@ -9,7 +10,8 @@ export type ToServer =
   | { t: 'move'; x: number; z: number; yaw: number; pitch: number }
   | { t: 'cmd'; cmd: Command }
   | { t: 'mark'; x: number; y: number; z: number; text: string }
-  | { t: 'chat'; text: string };
+  | { t: 'chat'; text: string }
+  | { t: 'emote'; kind: string };
 export type ToClient =
   | { t: 'welcome'; you: string; world: World; players: Player[] }
   | { t: 'patch'; p: Patch }
@@ -17,6 +19,7 @@ export type ToClient =
   | { t: 'event'; e: GameEvent }
   | { t: 'mark'; from: string; color: string; x: number; y: number; z: number; text: string }
   | { t: 'chat'; from: string; color: string; text: string }
+  | { t: 'emote'; id: string; kind: string }
   | { t: 'refused'; text: string };
 
 interface Seat { player: Player; send: (m: ToClient) => void }
@@ -42,6 +45,7 @@ export class Room {
   join(id: string, look: { name: unknown; color: unknown; face: unknown }, send: Seat['send']) {
     const color = /^#[0-9a-f]{6}$/i.test(String(look.color)) ? String(look.color) : '#2f9be8', n = this.seats.size;
     const player: Player = { id, name: clean(look.name, 16) || 'Player', color, face: [0, 1, 2].includes(look.face as number) ? (look.face as number) : 0, x: -1 + n * 0.7, z: 1.6, yaw: 0, pitch: 0, coffee: 0 };
+    const old = this.world.crew.find(s => s.name === player.name)?.hat; if (old) player.hat = old;
     this.flush();
     this.seats.set(id, { player, send });
     send({ t: 'welcome', you: id, world: this.world, players: this.players() });
@@ -67,10 +71,12 @@ export class Room {
       if (ok(m.x, 60) && ok(m.z, 60) && ok(m.yaw, 1e6) && ok(m.pitch, 2)) { me.x = m.x; me.z = m.z; me.yaw = m.yaw; me.pitch = m.pitch; }
     } else if (m.t === 'cmd') {
       if (!m.cmd || typeof m.cmd !== 'object') return;
-      try { apply(this.world, me, m.cmd, e => this.emit(e), this.players()); this.dirty = true; this.flush(); }
+      try { apply(this.world, me, m.cmd, e => this.emit(e), this.players()); this.dirty = true; this.flush(); if (m.cmd.c === 'hat') this.all({ t: 'players', list: this.players() }); }
       catch (err) { if (!(err instanceof Refused)) throw err; seat.send({ t: 'refused', text: err.message }); }
     } else if (m.t === 'mark') {
       if (ok(m.x, 60) && ok(m.y, 20) && ok(m.z, 60)) this.all({ t: 'mark', from: me.name, color: me.color, x: m.x, y: m.y, z: m.z, text: clean(m.text, 40) });
+    } else if (m.t === 'emote') {
+      if ((EMOTES as readonly string[]).includes(m.kind)) this.all({ t: 'emote', id, kind: m.kind });
     } else if (m.t === 'chat') {
       const text = clean(m.text, 200); if (text) this.all({ t: 'chat', from: me.name, color: me.color, text });
     }

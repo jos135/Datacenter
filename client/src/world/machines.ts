@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BAYS, DEF, PART } from '../../../shared/catalog.ts';
 import type { Machine } from '../../../shared/types.ts';
+import { decor, isDecor } from './decor';
 import { led, M, rotor, std } from './materials';
 import { box, cyl, decal, mesh, screen, type Draw, type V3 } from './shapes';
 
@@ -237,6 +238,7 @@ export function buildMachine(m: Machine, number = 1, on = false, stage = 0): THR
   if (m.kind.startsWith('cool')) return sockets([cooler1, cooler2, cooler3, cooler4][n - 1](), m.kind);
   if (m.kind.startsWith('net')) return sockets(modem(n), m.kind);
   if (m.kind.startsWith('hub')) return hub(m.kind === 'hubp' ? 'power' : m.kind === 'hubc' ? 'coolant' : 'network');
+  if (isDecor(m.kind)) return decor(m.kind);
   return m.kind === 'coffee' ? coffeeMachine() : m.kind === 'desk' ? desk() : m.kind === 'dock' ? dock() : core(stage);
 }
 /** Everything about a machine that changes its shape or colours. */

@@ -24,7 +24,7 @@ export function newWorld(name: string, seed = 1): World {
     coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, nextFault: 60,
     crates: [], crisis: null, nextCrisis: 240, spirit: 0, fiveIn: 0, crew: [],
     rivals: [], deals: [], dealsDone: 0, heat: null, nextSurprise: 60, news: [],
-    research: { points: 0, done: [] }, perks: [],
+    research: { points: 0, done: [] }, perks: [], hats: [],
   };
 }
 

@@ -23,7 +23,7 @@ export const PARTS: Part[] = [
 export const PART = Object.fromEntries(PARTS.map(x => [x.id, x])) as Record<string, Part>;
 
 // ---------- Machines ----------
-export type Role3 = 'rack' | 'source' | 'hub' | 'desk' | 'dock' | 'coffee' | 'core';
+export type Role3 = 'rack' | 'source' | 'hub' | 'desk' | 'dock' | 'coffee' | 'core' | 'decor';
 export interface Def {
   id: string; name: string; group: string; role: Role3; price: number; level: number; w: number; d: number; h: number; about: string;
   feeds?: CableKind; capacity?: number; ports: number; boost?: number; solid: boolean; fault?: string;
@@ -51,6 +51,15 @@ export const DEFS: Def[] = [
   m('coffee', 'Coffee machine', 'Team', 'coffee', 250, 2, 0.6, 0.5, 1.4, 'A cup makes you walk faster for 90 seconds.'),
   m('desk', 'Desk', 'Team', 'desk', 500, 4, 1.4, 0.8, 1.2, 'A place for one employee.'),
   m('dock', 'Drone dock', 'Team', 'dock', 250000, 9, 1, 1, 0.4, 'A drone that repairs without wages.', { solid: false }),
+  m('plant', 'Happy plant', 'Style', 'decor', 60, 1, 0.5, 0.5, 1.2, 'Green, quiet and never on call.'),
+  m('rug', 'Woven rug', 'Style', 'decor', 120, 1, 2.4, 1.8, 0.02, 'It really ties the servers together.', { solid: false }),
+  m('lamp', 'Warm lamp', 'Style', 'decor', 150, 2, 0.5, 0.5, 1.8, 'Soft light for late nights.'),
+  m('sofa', 'Red sofa', 'Style', 'decor', 450, 2, 1.9, 0.85, 0.9, 'For very short meetings.'),
+  m('arcade', 'Arcade machine', 'Style', 'decor', 1500, 3, 0.75, 0.75, 1.95, 'Press E to play. Good for team spirit.'),
+  m('neon', 'Neon sign', 'Style', 'decor', 2500, 4, 1.1, 0.35, 1.7, 'Ones, zeros and love.'),
+  m('tank', 'Fish tank', 'Style', 'decor', 6000, 5, 1.35, 0.55, 1.4, 'Liquid cooling, with fish.'),
+  m('pong', 'Ping-pong table', 'Style', 'decor', 9000, 6, 2.45, 1.4, 0.95, 'Press E to play. Good for team spirit.'),
+  m('trophy', 'Golden trophy', 'Style', 'decor', 500000, 9, 0.55, 0.55, 1.45, 'For winning at being you.'),
   m('core', 'Gigawatt Core', 'Endgame', 'core', 5000000, 12, 5, 5, 4.5, 'The last thing you will ever need to build.'),
 ];
 export const DEF = Object.fromEntries(DEFS.map(x => [x.id, x])) as Record<string, Def>;

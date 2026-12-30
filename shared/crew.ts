@@ -17,6 +17,8 @@ export const slowdown = (w: World) => (knows(w, 'calm') ? 1 - (1 - CRISIS_SLOWDO
 export const CRISIS_SECONDS = 120;
 export const CARRY_DISCOUNT = 0.15;
 export const SPIRIT_SPEED = 0.25;
+/** Every kind of decoration makes the mood last a little longer. */
+export const cozy = (w: World) => 1 - 0.06 * new Set(w.machines.filter(m => DEF[m.kind].role === 'decor').map(m => m.kind)).size;
 export const spiritBoost = (w: World) => 1 + SPIRIT_SPEED * w.spirit / 100;
 
 export function stat(w: World, who: string): CrewStat {
@@ -106,7 +108,7 @@ export function newMachine(w: World, kind: string, x: number, z: number, r: numb
 }
 
 export function tickCrew(w: World, dt: number, players: Player[], emit: Emit) {
-  w.spirit = Math.max(0, w.spirit - dt * 0.035 * fx(w, 'rituals', 0.5));
+  w.spirit = Math.max(0, w.spirit - dt * 0.035 * cozy(w) * fx(w, 'rituals', 0.5));
   w.fiveIn = Math.max(0, w.fiveIn - dt);
   crates(w, players, emit);
   if (w.crisis) {

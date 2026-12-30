@@ -3,6 +3,7 @@ import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, PART, PARTS, PL
 import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { acceptDeal } from './market.ts';
 import { choosePerk, fx, study } from './research.ts';
+import { HATS } from './style.ts';
 import { random, repairStep, type Emit } from './sim.ts';
 import type { Cable, CableKind, Command, Machine, Player, Vec2, World } from './types.ts';
 
@@ -100,6 +101,18 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
     case 'refuse': w.deals = w.deals.filter(q => q.id !== c.id); return;
     case 'study': { const why = study(w, String(c.id)); if (why) no(why); emit({ type: 'good', text: 'A bright idea! Research complete.', sound: 'level' }); return; }
     case 'perk': { const why = choosePerk(w, String(c.id)); if (why) no(why); emit({ type: 'good', text: 'This is who you are now.', sound: 'level' }); return; }
+    case 'hat': {
+      if (c.id && !w.hats.includes(String(c.id))) { const q = HATS.find(x => x.id === c.id) ?? no('Unknown hat.'); pay(w, q.price); w.hats.push(q.id); emit({ type: 'toast', text: `New in the wardrobe: ${q.name}.`, sound: 'cash' }); }
+      me.hat = c.id ? String(c.id) : undefined; stat(w, me.name).hat = me.hat;
+      return;
+    }
+    case 'play': {
+      const m = find(c.id); if (m.kind !== 'arcade' && m.kind !== 'pong') no('You can\'t play this.');
+      const mates = players.filter(p => Math.hypot(p.x - m.x, p.z - m.z) < 3).map(p => p.name); if (!mates.includes(me.name)) no('Come closer.');
+      if (w.fiveIn > 0) { emit({ type: 'toast', text: 'Good game!', sound: 'game', to: me.id }); return; }
+      w.fiveIn = 60; together(w, mates, mates.length > 1 ? 5 : 2); emit({ type: 'good', text: `${mates.length > 1 ? `${mates.slice(0, -1).join(', ')} and ${mates.at(-1)} play` : `${me.name} plays`} a round. Team spirit goes up.`, sound: 'game' });
+      return;
+    }
     case 'fix': { const why = fixSpot(w, me, int(c.id, 1, 99), emit); if (why) no(why); return; }
     case 'five': {
       const near = players.filter(p => p.id !== me.id).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];

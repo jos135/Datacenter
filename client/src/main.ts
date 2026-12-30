@@ -8,14 +8,17 @@ import { knows, perkChoice, TOPICS } from '../../shared/research.ts';
 import { applyPatch } from '../../shared/diff.ts';
 import { newWorld, tick } from '../../shared/sim.ts';
 import type { ToClient } from '../../shared/room.ts';
-import type { CableKind, Command, GameEvent, Kind, Player } from '../../shared/types.ts';
+import type { CableKind, Command, GameEvent, Kind, Player, World } from '../../shared/types.ts';
 import { Controls, type Ui } from './controls';
 import { big, cash, clock, cmd, esc, game, me } from './game';
 import { hasServer, Online, playSolo, soloSave, store, type Company, type Handlers, type Look } from './net';
 import { muted, play, setHum, setMuted, wake } from './sound';
 import { morph } from './ui/morph';
-import { board, choice, dealBar, newLogo, storePage, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
+import { board, choice, dealBar, newLogo, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { logo } from './ui/logo';
+import { music, musicOn, setMusic } from './music';
+import { guide, GUIDE_STEPS, type Hint } from '../../shared/guide.ts';
+import { daylight, hour } from '../../shared/style.ts';
 import { View } from './view';
 import { FACES } from './world/bot';
 
@@ -27,7 +30,7 @@ let open: { name: string; id: number } | null = null, shown = '', pressing = fal
 function draw(force = false) {
   const w = game.world, p = $('panel'); p.hidden = !open || !w; if (!open || !w) return;
   if (!force && pressing) return;
-  const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'product' ? storePage(w, open.id) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
+  const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'wardrobe' ? wardrobe(w) : open.name === 'product' ? storePage(w, open.id) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
   if (!html) { ui.close(); return; }
   if (html === shown) return;
   morph(p, shown = html);
@@ -51,7 +54,7 @@ const todo: Record<string, (a: string) => void> = {
   develop: () => { cmd({ c: 'develop', plan: choice.plan }); choice.plan = { ...choice.plan, mix: [...choice.plan.mix], name: '' }; choice.typed = false; (document.activeElement as HTMLElement | null)?.blur(); },
   cancel: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'cancel', id }); choice.cancel = 0; } else choice.cancel = id; },
   retire: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'retire', id }); choice.cancel = 0; } else choice.cancel = id; },
-  quality: () => view.quality(!view.high), mute: () => setMuted(!muted), leave: () => leave(),
+  quality: () => view.quality(!view.high), mute: () => setMuted(!muted), music: () => setMusic(!musicOn), guide: () => { choice.guide = !choice.guide; store.set('g2g-guide', choice.guide ? '1' : '0'); hud(); }, leave: () => leave(),
 };
 document.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-do]'); if (!b || (b as HTMLButtonElement).disabled) return;
@@ -86,7 +89,7 @@ function event(e: GameEvent) {
     else party('New location', PLACES.find(x => e.text.includes(x.name.toLowerCase()))?.name ?? '', 'Everything came along and stands where you left it. Enjoy the space.', true);
     return;
   }
-  if (e.type === 'five') confetti(40);
+  if (e.type === 'five') { confetti(40); for (const p of game.players) if (e.text.includes(p.name)) view.emote(p.id, 'cheer'); }
   if (e.text) ui.toast(e.text, e.type === 'crisis' ? 'bad' : e.type === 'five' ? 'good' : e.type);
 }
 const marks: { el: HTMLElement; at: THREE.Vector3; until: number }[] = [];
@@ -97,6 +100,7 @@ function message(m: ToClient) {
   } else if (m.t === 'patch') { if (game.world) { applyPatch(game.world, m.p); game.rev++; if (open) draw(); } }
   else if (m.t === 'players') game.players = m.list;
   else if (m.t === 'event') event(m.e);
+  else if (m.t === 'emote') { view.emote(m.id, m.kind); play('hello'); }
   else if (m.t === 'refused') { ui.toast(m.text, 'bad'); play('no'); }
   else if (m.t === 'chat') { say(m.from, m.color, m.text); play('mark'); }
   else if (m.t === 'mark') { const el = document.createElement('div'); el.className = 'tag mark'; el.style.borderColor = m.color; el.textContent = `${m.from}: ${m.text}`; $('tags').append(el); marks.push({ el, at: new THREE.Vector3(m.x, m.y, m.z), until: performance.now() + 6000 }); play('mark'); }
@@ -153,10 +157,20 @@ function tags() {
   const now = performance.now(); for (const q of [...marks]) if (now > q.until) { q.el.remove(); marks.splice(marks.indexOf(q), 1); } else pin(q.el, q.at.x, q.at.y + 0.1, q.at.z);
 }
 const html = (id: string, text: string) => { const el = $(id); if (el.dataset.h !== text) { el.dataset.h = text; morph(el, text); } };
+// The guided start: one step at a time, an arrow above the machine to walk to and a bright edge around the right button.
+let hint: Hint | null = null; const edge = document.createElement('style'); document.head.append(edge);
+function showGuide(w: World) {
+  hint = choice.guide && !w.crisis && !controls.placing ? guide(w, game.you) : null; $('guide').hidden = !hint || !!open;
+  const pick = hint?.item ? `[data-do=place][data-a="${hint.item}"],[data-do=shop][data-a="${DEF[hint.item].group}"]:not(.on)` : hint?.tab ? `[data-do=tab][data-a=${hint.tab}]:not(.on)` : ''; const css = pick && `:is(${pick}){outline:3px solid var(--cyan);outline-offset:2px}`;
+  if (edge.textContent !== css) edge.textContent = css;
+  if (hint) html('guide', `<small>Step ${hint.step} of ${GUIDE_STEPS}</small><strong>${hint.title}</strong><p>${hint.text}</p>`);
+}
+function guideMark(t: number) { const m = hint?.at && !open ? game.world!.machines.find(q => q.id === hint!.at) : undefined, el = $('guidemark'); el.hidden = !m; if (m) pin(el, m.x, DEF[m.kind].h + 0.3 + Math.abs(Math.sin(t * 3)) * 0.15, m.z); }
 function hud() {
+  showGuide(game.world!);
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
   html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}${w.deals.filter(d => d.on).map(d => `<div class="goal deal"><span>${clock(d.left)}</span>${esc(d.client)}<small>${dealText(d)}</small>${dealBar(d)}</div>`).join('')}${w.deals.some(d => !d.on) ? '<div class="goal deal"><small>A big customer is waiting on the Market tab.</small></div>' : ''}${w.level > 1 && perkChoice(w) >= 0 ? '<div class="goal deal"><small>Choose a perk for your company on the Research tab.</small></div>' : w.level > 1 && TOPICS.some(q => q.level <= w.level && q.cost <= w.research.points && !knows(w, q.id) && (!q.needs || knows(w, q.needs))) ? '<div class="goal deal"><small>You have enough ideas for new research.</small></div>' : ''}`);
-  html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
+  html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span><span class="card">${String(Math.floor(hour(w) * 24)).padStart(2, '0')}:${String(Math.floor(hour(w) * 144 % 6) * 10).padStart(2, '0')}</span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
   const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => Number(!!(b.viral || b.copy)) - Number(!!(a.viral || a.copy)) || b.age - a.age).slice(0, 4);
   html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${p.type === 'core' ? '' : logo(p.genre, p.logo, 20)}${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''} ${p.viral ? 'viral' : p.copy ? 'copied' : ''}"><span>${p.viral ? `Viral ${clock(p.viral)}` : p.copy ? 'Copied, update!' : u.text}</span>${logo(p.genre, p.logo, 20)}<b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
   const cr = w.crisis; $('crisis').hidden = !cr;
@@ -173,7 +187,7 @@ const timer = new THREE.Timer(); let frames = 0, since = 0, slow = 0;
 view.renderer.setAnimationLoop(() => {
   timer.update(); const real = timer.getDelta(), dt = Math.min(real, 0.05), t = timer.getElapsed();
   if (game.world) {
-    controls.update(dt); tags(); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); }
+    controls.update(dt); tags(); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis); }
     for (const b of [...bits]) { b.life -= dt; b.v.y -= dt * 2.6; b.v.multiplyScalar(1 - dt * 0.9); b.m.position.addScaledVector(b.v, dt); b.m.rotation.set(t * b.spin, t * b.spin * 0.7, 0); if (b.life < 0 || b.m.position.y < 0) { view.scene.remove(b.m); bits.splice(bits.indexOf(b), 1); } }
   } else { view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
   view.render(t, dt);

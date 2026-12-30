@@ -5,11 +5,13 @@ import { LEVELS } from '../shared/campaign.ts';
 import { apply, placeProblem, Refused } from '../shared/commands.ts';
 import { applyPatch, Differ } from '../shared/diff.ts';
 import { productName } from '../shared/names.ts';
-import { CRISIS_SLOWDOWN, startCrisis } from '../shared/crew.ts';
+import { cozy, CRISIS_SLOWDOWN, newMachine, startCrisis } from '../shared/crew.ts';
 import { COPIED, onLaunch, onUpdate, rank, tickMarket, VIRAL } from '../shared/market.ts';
 import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
+import { guide, type Hint } from '../shared/guide.ts';
+import { DAY, daylight, hour } from '../shared/style.ts';
 import { autoplay } from '../scripts/autoplay.ts';
 
 const quiet = () => {};
@@ -131,6 +133,28 @@ test('every genre has plenty of fitting names, and none repeats', () => {
 test('the update bar fills while income fades to half', () => {
   const w = newWorld('T', 1); w.products.push({ id: 9, kind: 'app', genre: 'weather', audience: 1, price: 1, scope: 0, mix: [4, 5, 1], name: 'X', score: 90, review: '', peak: 100, age: 0, version: 1, income: 0 });
   assert.equal(updateDue(w, w.products[0]).v, 0); while (updateDue(w, w.products[0]).v < 1) tick(w, 0.5, () => {}); assert.ok(Math.abs(w.products[0].income - 50) < 1);
+});
+
+test('hats are bought once for everybody, and decorations keep the spirit up', () => {
+  const g = garage(); g.w.money = 5000; g.go({ c: 'hat', id: 'cap' }); assert.deepEqual(g.w.hats, ['cap']); const left = g.w.money; g.go({ c: 'hat', id: '' }); g.go({ c: 'hat', id: 'cap' }); assert.equal(g.w.money, left);
+  assert.throws(() => g.go({ c: 'hat', id: 'crown' })); assert.deepEqual(g.w.hats, ['cap']);
+  const plain = cozy(g.w); g.w.machines.push(newMachine(g.w, 'plant', 2, 2, 0)); assert.notEqual(cozy(g.w), plain); const once = cozy(g.w); g.w.machines.push(newMachine(g.w, 'plant', 2, 1, 0)); assert.equal(cozy(g.w), once);
+  for (let c = 0; c < DAY; c += 10) { const l = daylight(hour({ ...g.w, clock: c })); assert.ok(l >= 0 && l <= 1); }
+});
+
+test('the guide leads a new company to two running racks and two products', () => {
+  const w = newWorld('G', 3), me = player(), go = (c: Command) => apply(w, me, c, quiet), seen: number[] = []; let h: Hint | null;
+  for (let i = 0; i < 4000 && (h = guide(w, me.id)); i++) {
+    if (h.step !== seen.at(-1)) seen.push(h.step);
+    const held = w.cables.find(c => c.holder === me.id);
+    if (h.item) { if (w.money >= DEF[h.item].price) go({ c: 'place', kind: h.item, x: [-3, -1.6, 0, 1.1, 2.2][w.machines.length], z: -2.5, r: 0 }); }
+    else if (h.tab) { const g = GENRES[seen.length % 3]; go({ c: 'develop', plan: { kind: g.kind, genre: g.id, audience: g.audience, price: g.audience, scope: 0, mix: g.mix, name: `P${i}` } }); }
+    else if (h.at && held) go({ c: 'cplug', id: h.at });
+    else if (h.at && h.title.startsWith('Fill')) go({ c: 'fill', id: h.at });
+    else if (h.at) go({ c: 'cstart', id: h.at, kind: DEF[w.machines.find(m => m.id === h!.at)!.kind].feeds! });
+    tick(w, 1, quiet);
+  }
+  assert.ok(!guide(w, me.id), `stuck at step ${seen.at(-1)}`); assert.deepEqual(seen.slice(0, 9), [1, 2, 3, 4, 5, 6, 7, 8, 9]); assert.ok(w.machines.filter(m => m.slots && m.s?.on).length >= 2 || w.level > 2); assert.ok(w.clock < 900, `took ${w.clock} s`);
 });
 
 test('patches bring a copy exactly up to date', () => {
