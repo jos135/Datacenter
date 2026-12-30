@@ -1,3 +1,4 @@
+import type { Swarm } from './orbit.ts';
 export type CableKind = 'power' | 'coolant' | 'network';
 export type Mode = 'build' | 'rent' | 'mine' | 'train' | 'ai';
 export type Role = 'technician' | 'developer' | 'marketer' | 'drone';
@@ -14,7 +15,7 @@ export interface Machine {
 }
 export interface Cable { id: number; kind: CableKind; a: number; pa: number; b: number | null; pb: number; pts: Vec2[]; holder: string | null; from?: string }
 export interface Plan { kind: Kind; genre: string; audience: number; price: number; scope: number; mix: [number, number, number]; name: string; logo?: number }
-export interface Project extends Plan { id: number; work: number; done: number; type: 'new' | 'update' | 'core'; target?: number; hot: boolean }
+export interface Project extends Plan { id: number; work: number; done: number; type: 'new' | 'update' | 'core' | 'sat' | 'mind'; target?: number; hot: boolean }
 export interface Product extends Plan { id: number; score: number; review: string; peak: number; age: number; version: number; income: number; viral?: number; copy?: { by: number; left: number } }
 /** A job from a big customer. `on` is true once the team accepted it. */
 export interface Deal { id: number; client: string; type: 'launch' | 'rent' | 'update' | 'uptime'; target: number; genre?: string; kind?: Kind; reward: number; left: number; done: number; on: boolean }
@@ -33,12 +34,12 @@ export interface World {
   counts: { launches: Record<Kind, number>; biggest: number; best: number; updates: number; repairs: number; streak: number };
   coins: number; coinPrice: number; coinHistory: number[];
   model: { gen: number; done: number }; ai: { open: boolean; users: number };
-  core: { stage: number }; nextFault: number;
+  core: { stage: number }; swarm: Swarm; nextFault: number;
   crates: Crate[]; crisis: Crisis | null; nextCrisis: number; spirit: number; fiveIn: number; crew: CrewStat[];
   rivals: { income: number; beaten: boolean }[]; deals: Deal[]; dealsDone: number; heat: { wait: number; left: number } | null; nextSurprise: number; news: { at: number; text: string }[];
   research: { points: number; done: string[] }; perks: string[]; hats: string[];
 }
-export interface Player { id: string; name: string; color: string; face: number; x: number; z: number; yaw: number; pitch: number; coffee: number; hat?: string }
+export interface Player { id: string; name: string; color: string; face: number; x: number; z: number; yaw: number; pitch: number; coffee: number; hat?: string; /** Height above the floor while jumping. */ y?: number }
 export type GameEvent = { type: 'toast' | 'good' | 'bad' | 'level' | 'win' | 'crisis' | 'five'; text: string; sound?: string; to?: string };
 
 export type Command =
@@ -46,6 +47,7 @@ export type Command =
   | { c: 'move'; id: number; x: number; z: number; r: number }
   | { c: 'sell'; id: number }
   | { c: 'upgrade'; id: number }
+  | { c: 'improve'; id?: number }
   | { c: 'part'; id: number; slot: number; part: string | null }
   | { c: 'fill'; id: number }
   | { c: 'mode'; id: number; mode: Mode }
@@ -58,6 +60,7 @@ export type Command =
   | { c: 'cancel'; id: number } | { c: 'update'; id: number } | { c: 'retire'; id: number }
   | { c: 'hire'; id: number; role: Role } | { c: 'fire'; id: number }
   | { c: 'expand' } | { c: 'sellCoins' } | { c: 'openAi' } | { c: 'core' }
+  | { c: 'rocket'; size: number } | { c: 'liftoff' } | { c: 'awaken' }
   | { c: 'coffee'; id: number } | { c: 'repair'; id: number }
   | { c: 'order'; kind: string; x: number; z: number; r: number } | { c: 'lift'; id: number } | { c: 'crateBack'; id: number }
   | { c: 'fix'; id: number } | { c: 'five' } | { c: 'accept'; id: number } | { c: 'refuse'; id: number } | { c: 'study'; id: string } | { c: 'perk'; id: string } | { c: 'hat'; id: string } | { c: 'play'; id: number };

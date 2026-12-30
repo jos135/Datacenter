@@ -3,6 +3,7 @@ import { CABLE, DEF, FAULTS, PLACES, size } from '../../shared/catalog.ts';
 import { cableLength, costOf, freePort, placeProblem, route } from '../../shared/commands.ts';
 import { repairSteps } from '../../shared/sim.ts';
 import { fx } from '../../shared/research.ts';
+import { planUpgrades } from '../../shared/upgrade.ts';
 import { EMOTES } from '../../shared/style.ts';
 import { CARRY_DISCOUNT, CRISES } from '../../shared/crew.ts';
 import type { Cable, CableKind, Crate, Machine } from '../../shared/types.ts';
@@ -43,7 +44,7 @@ export class Controls {
   }
   get locked() { return document.pointerLockElement === this.view.canvas; }
   /** Holds the mouse, so that it turns the view. Dragging works too if the browser refuses. */
-  lock() { if (this.locked || !game.world) return; try { const p = this.view.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* dragging still works */ } }
+  lock() { if (this.locked || !game.world || this.ui.isOpen()) return; try { const p = this.view.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* dragging still works */ } }
   unlock() { if (this.locked) document.exitPointerLock(); }
   private turn(dx: number, dy: number, k: number) { if (this.ui.isOpen()) return; this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.45, 1.45); }
   private rotate(n: number) { if (this.placing) { this.placing.r = (this.placing.r + n + 4) % 4; play('turn'); } }
@@ -72,6 +73,7 @@ export class Controls {
     if (a.loose) { cmd({ c: 'cgrab', id: a.loose.id }); return; }
     if (a.board) { this.ui.open('board'); return; }
     if (!m || m.fault) return;
+    if (m.kind === 'pad') { this.ui.open('orbit'); return; }
     if (m.kind === 'arcade' || m.kind === 'pong') { cmd({ c: 'play', id: m.id }); return; }
     if (DEF[m.kind].role === 'coffee') { cmd({ c: 'coffee', id: m.id }); return; }
     this.ui.open('machine', m.id);
@@ -102,6 +104,7 @@ export class Controls {
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     wake();
     if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('board'); } return; }
+    if (e.code === 'KeyO' && !e.repeat && game.world.level >= 13) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('orbit'); return; }
     if (e.code === 'KeyB' && !e.repeat) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('shop'); return; }
     if (this.ui.isOpen()) { if (e.code === 'KeyE' && !e.repeat) this.ui.close(); return; }
     this.keys.add(e.code);
@@ -114,6 +117,7 @@ export class Controls {
     else if (e.code === 'KeyE') this.use();
     else if (e.code === 'KeyR') this.rotate(1);
     else if (e.code === 'KeyT' && this.placing && this.placing.id === undefined && this.canCarry(this.placing.kind)) { this.carry = this.placing.carry = !this.placing.carry; play('click'); }
+    else if (e.code === 'KeyU' && m?.slots) cmd({ c: 'improve', id: m.id });
     else if (e.code === 'KeyV') this.view.third = !this.view.third;
     else if (/^Digit[456]$/.test(e.code)) { this.view.third ||= game.players.length < 2; game.link?.send({ t: 'emote', kind: EMOTES[Number(e.code.at(-1)) - 4] }); }
     else if (e.code === 'KeyH') cmd({ c: 'five' });
@@ -124,11 +128,15 @@ export class Controls {
     else if (e.code === 'Enter') { e.preventDefault(); this.ui.chat(); }
   }
 
+  /** How high the feet are, and how fast they go up. */
+  height = 0; private rise = 0;
+  /** The top of what is under the feet. Low things can be jumped on. */
+  private ground() { let top = 0; for (const m of game.world!.machines) { const d = DEF[m.kind], [w, l] = size(d, m.r); if (d.solid && d.h <= this.height + 0.12 && Math.abs(this.pos.x - m.x) < w / 2 + 0.12 && Math.abs(this.pos.z - m.z) < l / 2 + 0.12) top = Math.max(top, d.h); } return top; }
   private solid(x: number, z: number) {
     const w = game.world!, room = PLACES[w.location];
     if (Math.abs(x) > room.w / 2 - R - 0.05 || Math.abs(z) > room.d / 2 - R - 0.05) return true;
     const hit = (ox: number, oz: number, ow: number, od: number) => Math.abs(x - ox) < ow / 2 + R && Math.abs(z - oz) < od / 2 + R;
-    return room.blocked.some(b => hit(...b)) || w.machines.some(m => { const d = DEF[m.kind]; return d.solid && hit(m.x, m.z, ...size(d, m.r)); });
+    return room.blocked.some(b => hit(...b)) || w.machines.some(m => { const d = DEF[m.kind]; return d.solid && d.h > this.height + 0.12 && hit(m.x, m.z, ...size(d, m.r)); });
   }
   pos = new THREE.Vector3(0, EYE, 1.6);
   update(dt: number) {
@@ -141,10 +149,14 @@ export class Controls {
       if (stuck || !this.solid(x, this.pos.z)) this.pos.x = x;
       if (stuck || !this.solid(this.pos.x, z)) this.pos.z = z;
       this.pos.x = THREE.MathUtils.clamp(this.pos.x, -room.w / 2 + 0.35, room.w / 2 - 0.35); this.pos.z = THREE.MathUtils.clamp(this.pos.z, -room.d / 2 + 0.35, room.d / 2 - 0.35);
-      const b = this.bob; this.bob += dt * 9 * run; if (Math.floor(b / Math.PI) !== Math.floor(this.bob / Math.PI)) play('step');
+      const b = this.bob; this.bob += dt * 9 * run; if (Math.floor(b / Math.PI) !== Math.floor(this.bob / Math.PI) && !this.rise) play('step');
     }
-    cam.position.set(this.pos.x, EYE + Math.sin(this.bob) * 0.018, this.pos.z); cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ'); cam.updateMatrixWorld();
-    if ((this.sent -= dt) <= 0) { this.sent = 0.09; const r = (n: number) => Math.round(n * 100) / 100; game.link?.send({ t: 'move', x: r(this.pos.x), z: r(this.pos.z), yaw: r(this.yaw % (Math.PI * 2)), pitch: r(this.pitch) }); }
+    const top = this.ground(), roof = PLACES[w.location].h - EYE - 0.2;
+    if (!open && this.keys.has('Space') && this.height <= top + 0.02 && !this.rise && !carried()) { this.rise = 5; play('jump'); }
+    if (this.rise || this.height > top) { this.rise -= 12.5 * dt; this.height += this.rise * dt; if (this.height > roof) { this.height = roof; this.rise = Math.min(0, this.rise); } if (this.height <= top && this.rise <= 0) { if (this.rise < -2) play('step'); this.height = top; this.rise = 0; } }
+    else if (this.height < top) this.height = top;
+    cam.position.set(this.pos.x, EYE + this.height + Math.sin(this.bob) * 0.018, this.pos.z); cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ'); cam.updateMatrixWorld();
+    if ((this.sent -= dt) <= 0) { this.sent = 0.09; const r = (n: number) => Math.round(n * 100) / 100; game.link?.send({ t: 'move', x: r(this.pos.x), z: r(this.pos.z), yaw: r(this.yaw % (Math.PI * 2)), pitch: r(this.pitch), ...(this.height > 0.01 && { y: r(this.height) }) }); }
     this.view.eye.copy(cam.position); this.view.eyeYaw = this.yaw; this.look();
     if (this.view.third) { const room = PLACES[w.location], back = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), 0.08 - Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)).multiplyScalar(2.3); cam.position.add(back); cam.position.x = THREE.MathUtils.clamp(cam.position.x, -room.w / 2 + 0.2, room.w / 2 - 0.2); cam.position.z = THREE.MathUtils.clamp(cam.position.z, -room.d / 2 + 0.2, room.d / 2 - 0.2); cam.position.y = THREE.MathUtils.clamp(cam.position.y, 0.4, room.h - 0.3); cam.updateMatrixWorld(); }
     // Holding E repairs step by step.
@@ -199,7 +211,7 @@ export class Controls {
       if (m.fault) { const f = FAULTS[m.fault.type]; return { title: `${title}: ${f.name.toLowerCase()}`, info: `Step ${m.fault.step + 1} of ${repairSteps(w, m)}`, keys: [['Hold E', f.steps[m.fault.step]]] }; }
       const s = m.s, unit = d.feeds === 'network' ? 'racks' : 'kW', info = m.slots ? View.state(m) || `${(s?.out ?? 0).toLocaleString('en-US')} cu` : d.feeds && s ? (s.cap ? `${Math.round(s.load * s.cap * 10) / 10} of ${s.cap} ${unit}${s.load > 1 ? '. Overloaded!' : ''}` : `Not connected to a ${d.feeds === 'power' ? 'generator' : d.feeds === 'coolant' ? 'chiller' : 'modem'}`) : undefined;
       const wires: [string, string][] = this.wires(m).slice(0, 1).map(k => ['C', CABLE[k].name]);
-      return { title, info, keys: [['E', m.kind === 'arcade' || m.kind === 'pong' ? 'Play' : d.role === 'coffee' ? 'Drink coffee' : 'Open'], ...wires, ['G', 'Move']] };
+      return { title, info, keys: [['E', m.kind === 'arcade' || m.kind === 'pong' ? 'Play' : d.role === 'pad' ? 'Orbit view' : d.role === 'coffee' ? 'Drink coffee' : 'Open'], ...wires, ...(m.slots && planUpgrades(w, [m]).changes.length ? [['U', 'Upgrade'] as [string, string]] : []), ['G', 'Move']] };
     }
     if (a.cut) return { title: CABLE[a.cut.kind].name, keys: [['X', 'Remove']] };
     return null;

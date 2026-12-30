@@ -2,10 +2,12 @@ import { productName } from './names.ts';
 import { BAYS, CABLE, CORE, DEF, GENRE, KINDS, MAX_CABLE, MODES, nextUp, PART, PARTS, PLACES, portPos, productSlots, projectSlots, RESALE, ROLES, SCOPES, size, STAFF_NAMES } from './catalog.ts';
 import { CARRY_DISCOUNT, doorSpot, fixSpot, newMachine, stat, together } from './crew.ts';
 import { acceptDeal } from './market.ts';
+import { COUNTDOWN, MIND, ROCKETS, SWARM } from './orbit.ts';
 import { choosePerk, fx, study } from './research.ts';
 import { HATS } from './style.ts';
-import { random, repairStep, type Emit } from './sim.ts';
-import type { Cable, CableKind, Command, Machine, Player, Vec2, World } from './types.ts';
+import { planUpgrades } from './upgrade.ts';
+import { rackSpec, random, repairStep, type Emit } from './sim.ts';
+import type { Cable, CableKind, Command, Machine, Player, Project, Vec2, World } from './types.ts';
 
 export class Refused extends Error {}
 const no = (why: string): never => { throw new Refused(why); };
@@ -64,6 +66,8 @@ export const reach = (w: World) => MAX_CABLE * fx(w, 'clips', 1.5);
 export const upgradeCost = (w: World, m: Machine) => Math.max(0, costOf(w, nextUp(m.kind)!.id) - Math.floor(DEF[m.kind].price * RESALE));
 export const saleValue = (m: Machine) => Math.floor((DEF[m.kind].price + partsValue(m)) * RESALE);
 
+/** Work for the racks that is not a product. */
+const special = (w: World, name: string, work: number, type: 'core' | 'sat' | 'mind', target?: number): Project => ({ id: w.nextId++, kind: 'app', genre: 'weather', audience: 0, price: 0, scope: 0, mix: [4, 3, 3], name, work, done: 0, type, hot: false, ...(target && { target }) });
 /** Carries out one request from a player. Throws Refused with a readable reason. */
 export function apply(w: World, me: Player, c: Command, emit: Emit, players: Player[] = [me]) {
   const find = (id: unknown) => w.machines.find(m => m.id === id) ?? no('That machine is gone.');
@@ -74,7 +78,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
     case 'place': {
       const d = Object.hasOwn(DEF, c.kind) ? DEF[c.kind] : no('Unknown machine.'), x = snap(c.x), z = snap(c.z), r = int(c.r, 0, 3);
       unlock(w, d.level);
-      if (d.role === 'core' && w.machines.some(m => m.kind === 'core')) no('One is enough.');
+      if (['core', 'pad'].includes(d.role) && w.machines.some(m => m.kind === d.id)) no('One is enough.');
       const why = placeProblem(w, c.kind, x, z, r); if (why) no(why);
       pay(w, costOf(w, c.kind));
       w.machines.push(newMachine(w, c.kind, x, z, r)); emit({ type: 'toast', text: '', sound: 'place' });
@@ -220,6 +224,14 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       m.kind = d.id; emit({ type: 'good', text: `${me.name} upgraded to a ${d.name.toLowerCase()}.`, sound: 'place' });
       return;
     }
+    case 'improve': {
+      // One rack, or all of them, gets the best frame and parts that the company can afford.
+      const list = c.id === undefined ? w.machines.filter(m => m.slots) : [rack(c.id)], plan = planUpgrades(w, list);
+      if (!plan.changes.length) no(c.id !== undefined && list[0].fault ? 'Repair it first.' : c.id !== undefined && rackSpec(list[0]).missing ? 'First fit all parts that the rack needs.' : 'There is no better upgrade you can afford now.');
+      pay(w, plan.cost); for (const q of plan.changes) Object.assign(find(q.id), { kind: q.kind, slots: q.slots });
+      emit({ type: 'good', text: `${me.name} upgraded ${plan.changes.length > 1 ? `${plan.changes.length} racks` : 'a rack'}: ${Math.round(plan.gain).toLocaleString('en-US')} more compute.`, sound: 'place' });
+      return;
+    }
     case 'ccut': { const i = w.cables.findIndex(x => x.id === c.id); if (i < 0) no('That cable is gone.'); w.cables.splice(i, 1); emit({ type: 'toast', text: '', sound: 'plug' }); return; }
     case 'develop': {
       const q = c.plan;
@@ -243,7 +255,7 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       w.projects.push({ ...plan, id: w.nextId++, work: SCOPES[t.scope].work * 0.35 * fx(w, 'patch', 0.6), done: 0, type: 'update', target: t.id, hot: false });
       return;
     }
-    case 'cancel': { const i = w.projects.findIndex(q => q.id === c.id && q.type !== 'core'); if (i < 0) no('That project cannot be stopped.'); w.projects.splice(i, 1); return; }
+    case 'cancel': { const i = w.projects.findIndex(q => q.id === c.id && !['core', 'sat', 'mind'].includes(q.type)); if (i < 0) no('That project cannot be stopped.'); w.projects.splice(i, 1); return; }
     case 'retire': { const i = w.products.findIndex(q => q.id === c.id); if (i < 0) no('That product is gone.'); w.products.splice(i, 1); w.projects = w.projects.filter(q => q.target !== c.id); return; }
     case 'hire': {
       const m = find(c.id);
@@ -269,8 +281,23 @@ export function apply(w: World, me: Player, c: Command, emit: Emit, players: Pla
       if (w.projects.some(q => q.type === 'core')) no('This stage is already being built.');
       const s = CORE[w.core.stage] ?? no('The core is complete.');
       pay(w, s.price);
-      w.projects.push({ id: w.nextId++, kind: 'app', genre: 'weather', audience: 0, price: 0, scope: 0, mix: [4, 3, 3], name: `Core: ${s.name}`, work: s.work, done: 0, type: 'core', hot: false });
+      w.projects.push(special(w, `Core: ${s.name}`, s.work, 'core'));
       return;
+    }
+    case 'rocket': {
+      const size = int(c.size, 1, ROCKETS.length), r = ROCKETS[size - 1]; unlock(w, r.level);
+      if (!w.machines.some(m => m.kind === 'pad')) no('Place the launch pad first.');
+      if (w.swarm.ready || w.projects.some(q => q.type === 'sat')) no('There is already a rocket on the way.');
+      if (w.swarm.sats >= SWARM) no('Every orbit is full.');
+      pay(w, r.price); w.projects.push(special(w, `Rocket: ${r.name}`, r.work, 'sat', size)); return;
+    }
+    case 'liftoff': {
+      if (!w.swarm.ready) no('There is no rocket on the pad.'); if (w.swarm.count > 0) no('The countdown is running.');
+      w.swarm.count = COUNTDOWN; emit({ type: 'toast', text: `${me.name} started the countdown.`, sound: 'alarm' }); return;
+    }
+    case 'awaken': {
+      if (w.swarm.sats < SWARM) no('The swarm is not complete yet.'); if (w.swarm.awake || w.projects.some(q => q.type === 'mind')) no('That is already happening.');
+      pay(w, MIND.price); w.projects.push(special(w, MIND.name, MIND.work, 'mind')); return;
     }
     case 'coffee': { const m = find(c.id); if (DEF[m.kind].role !== 'coffee') no('No coffee here.'); me.coffee = 90; emit({ type: 'toast', text: 'Coffee! You walk faster for 90 seconds.', sound: 'coffee', to: me.id }); return; }
     case 'repair': {

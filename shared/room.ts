@@ -7,7 +7,7 @@ import type { Command, GameEvent, Player, World } from './types.ts';
 export const MAX_PLAYERS = 4;
 export const PING_SECONDS = 6;
 export type ToServer =
-  | { t: 'move'; x: number; z: number; yaw: number; pitch: number }
+  | { t: 'move'; x: number; z: number; yaw: number; pitch: number; y?: number }
   | { t: 'cmd'; cmd: Command }
   | { t: 'mark'; x: number; y: number; z: number; text: string }
   | { t: 'chat'; text: string }
@@ -68,7 +68,7 @@ export class Room {
     const seat = this.seats.get(id); if (!seat || !m || typeof m !== 'object') return;
     const me = seat.player;
     if (m.t === 'move') {
-      if (ok(m.x, 60) && ok(m.z, 60) && ok(m.yaw, 1e6) && ok(m.pitch, 2)) { me.x = m.x; me.z = m.z; me.yaw = m.yaw; me.pitch = m.pitch; }
+      if (ok(m.x, 60) && ok(m.z, 60) && ok(m.yaw, 1e6) && ok(m.pitch, 2)) { me.x = m.x; me.z = m.z; me.yaw = m.yaw; me.pitch = m.pitch; me.y = ok(m.y, 9) && m.y! > 0 ? m.y : 0; }
     } else if (m.t === 'cmd') {
       if (!m.cmd || typeof m.cmd !== 'object') return;
       try { apply(this.world, me, m.cmd, e => this.emit(e), this.players()); this.dirty = true; this.flush(); if (m.cmd.c === 'hat') this.all({ t: 'players', list: this.players() }); }

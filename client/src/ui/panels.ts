@@ -1,5 +1,7 @@
 import { store } from '../net';
 import { aiDemand, BAYS, CORE, DEF, DEFS, FAULTS, GENRE, GENRES, KINDS, modelWork, MODES, nextUp, PART, PART_TYPE_NAME, PARTS, PLACES, PRICES, productSlots, projectSlots, RATE, ROLES, SCOPES } from '../../../shared/catalog.ts';
+import { MIND, PER_PLANE, PLANES, ROCKETS, SAT, SWARM } from '../../../shared/orbit.ts';
+import { planUpgrades } from '../../../shared/upgrade.ts';
 import { LEVELS } from '../../../shared/campaign.ts';
 import { spiritBoost } from '../../../shared/crew.ts';
 import { COPIED, dealGoal, dealText, rank, RIVALS, VIRAL } from '../../../shared/market.ts';
@@ -50,10 +52,10 @@ export function shop(w: World) {
 const need: Record<string, string> = { 'No power': 'Run a power cable (C) to a generator or power strip.', 'No cooling': 'Run a coolant hose (C) to a chiller or manifold.', 'No network': 'Run a network cable (C) to a modem or switch.', 'Low power': 'The generators give less than the racks use. Add one and join them with a combiner, or the fuse will blow.', 'Too hot': 'The chillers cool less than the racks heat. Add one and join them with a combiner.', 'Slow network': 'The modem serves more racks than it can handle. Add one.' };
 export function machine(w: World, id: number) {
   const m = w.machines.find(q => q.id === id); if (!m) return '';
-  const d = DEF[m.kind], sell = m.kind === 'core' ? '' : choice.sell === m.id ? send({ c: 'sell', id }, `Really sell for ${cash(saleValue(m))}`, 'warn') : act('sell', `Sell for ${cash(saleValue(m))}`, id);
+  const d = DEF[m.kind], sell = m.kind === 'core' || m.kind === 'pad' ? '' : choice.sell === m.id ? send({ c: 'sell', id }, `Really sell for ${cash(saleValue(m))}`, 'warn') : act('sell', `Sell for ${cash(saleValue(m))}`, id);
   const up = nextUp(m.kind), price = up ? upgradeCost(w, m) : 0;
   const foot = `${up && up.level <= w.level + 3 ? `<div class="row" style="margin-top:16px"><div><strong>Upgrade to ${up.name.toLowerCase()}</strong><br><small>${up.about} It keeps its place${m.slots ? ', parts' : ''} and cables.</small></div>${up.level > w.level ? `<small>Level ${up.level}</small>` : send({ c: 'upgrade', id }, cash(price), 'main', w.money < price)}</div>` : ''}<div class="pick" style="margin-top:16px">${act('move', 'Move', id)}${sell}</div>`;
-  if (m.slots) return rackPanel(w, m, foot);
+  if (m.slots) return rackPanel(w, m, `<div class="pick" style="margin-top:16px">${act('move', 'Move', id)}${sell}</div>`, foot.slice(0, foot.lastIndexOf('<div class="pick"')));
   const s = m.s, unit = d.feeds === 'network' ? 'racks' : 'kW';
   let body = `<p>${d.about}</p>`;
   if (m.fault) body += `<p class="note">${FAULTS[m.fault.type].name}. Close this and hold E to repair it.</p>`;
@@ -64,7 +66,12 @@ export function machine(w: World, id: number) {
   if (m.kind === 'core') body += `<p style="margin:12px 0">${w.core.stage} of ${CORE.length} stages complete.</p>${act('tab', 'Open the Mission Board', 'core', 'main')}`;
   return `<div class="card sheet slim">${head(d.name, w)}<main>${body}${foot}</main></div>`;
 }
-function rackPanel(w: World, m: Machine, foot: string) {
+/** What the upgrade button would do, in words. */
+function upgradeRow(w: World, list: Machine[], label: string, id?: number) {
+  const p = planUpgrades(w, list), supply = (k: string) => w.machines.reduce((s, m) => s + (DEF[m.kind].role === 'source' && DEF[m.kind].feeds === k ? DEF[m.kind].capacity! : 0), 0), use = w.machines.reduce((s, m) => s + (m.s?.kw ?? 0), 0) + p.kw, short = [['power', 'power'], ['coolant', 'cooling']].filter(([k]) => use > supply(k)).map(q => q[1]).join(' and ');
+  return `<div class="row"><div><strong>${label}</strong><br><small>${p.changes.length ? `${big(p.gain)} more compute, uses ${p.kw.toFixed(1)} kW more. Better frames and parts, and all cables stay.` : 'Nothing better that you can afford now.'}</small></div>${send(id === undefined ? { c: 'improve' } : { c: 'improve', id }, p.changes.length ? `Upgrade for ${cash(p.cost)}` : 'Upgrade', 'main', !p.changes.length)}</div>${short && p.changes.length ? `<p class="note">You will need more ${short} after this.</p>` : ''}`;
+}
+function rackPanel(w: World, m: Machine, foot: string, frame: string) {
   const spec = rackSpec(m), state = View.state(m), n = w.machines.filter(q => q.slots).indexOf(m) + 1, slot = choice.bay, type = BAYS[slot], cur = m.slots![slot] ? PART[m.slots![slot]!] : null;
   const list = PARTS.filter(p => p.type === type && p.level <= w.level + 2).map(p => {
     const mine = cur?.id === p.id, price = partCost(w, p.price) - (cur ? Math.floor(cur.price * 0.6) : 0), what = p.cu ? `${p.cu} compute, ${p.watts} W` : p.supply ? `Supplies ${p.supply / 1000} kW` : p.mult === 1 ? `Needed to run, ${p.watts} W` : `${Math.round((p.mult! - 1) * 100)}% more output, ${p.watts} W`;
@@ -75,6 +82,7 @@ function rackPanel(w: World, m: Machine, foot: string) {
   return `<div class="card sheet">${head(`Rack ${String(n).padStart(2, '0')}`, w)}<main>
   <div class="facts">${fact('Output', `${big(m.s?.out ?? 0)} cu`, `of ${big(spec.out)} possible`)}${fact('Uses', `${(spec.watts / 1000).toFixed(1)} kW`)}${fact('Status', m.fault ? 'Broken' : state || 'Running')}</div>
   ${m.fault ? `<p class="note">${FAULTS[m.fault.type].name}. Close this and hold E to repair it.</p>` : spec.missing ? `<p class="note">This rack still needs ${spec.missing}.</p>` : state ? `<p class="note">${need[state] ?? state}</p>` : ''}
+  <h3>Upgrade</h3>${upgradeRow(w, [m], 'Best parts and frame', m.id)}${frame}
   ${modes.length > 1 ? `<h3>Job</h3><div class="pick">${modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('')}</div>` : ''}
   <div class="two"><section><h3>Bays</h3>${bays}${send({ c: 'fill', id: m.id }, 'Fill empty bays for me', 'main', m.slots!.every(Boolean))}</section>
   <section><h3>${PART_TYPE_NAME[type]}</h3>${list}${cur ? send({ c: 'part', id: m.id, slot, part: null }, `Take out for ${cash(Math.floor(cur.price * 0.6))}`) : ''}</section></div>${foot}</main></div>`;
@@ -82,10 +90,10 @@ function rackPanel(w: World, m: Machine, foot: string) {
 
 export const goalList = (w: World) => LEVELS[w.level - 1].goals.map(g => { const v = Math.min(g.target, g.value(w)), done = v >= g.target, f = (n: number) => (g.money ? cash(n) : big(Math.floor(n))); return `<div class="goal ${done ? 'done' : ''}"><span>${done ? 'Done' : g.target > 1 ? `${f(v)} / ${f(g.target)}` : ''}</span>${g.text}${done ? '' : `<small>${g.hint}</small>${g.target > 1 ? bar(v / g.target) : ''}`}</div>`; }).join('');
 
-const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['market', 'Market', 2], ['ideas', 'Research', 2], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', 8], ['core', 'Gigawatt Core', 12]];
+const tabs: [string, string, number][] = [['goals', 'Campaign', 1], ['products', 'Products', 1], ['racks', 'Racks', 1], ['market', 'Market', 2], ['ideas', 'Research', 2], ['team', 'Team', 1], ['places', 'Expand', 3], ['business', 'Business', 5], ['ai', 'AI lab', 8], ['core', 'Gigawatt Core', 12], ['sky', 'Satellites', 13]];
 export function board(w: World) {
   if (!tabs.some(t => t[0] === choice.tab && t[2] <= w.level)) choice.tab = 'goals';
-  const body = { goals, products, racks, market, ideas, team, places, business, ai, core }[choice.tab]!(w);
+  const body = { goals, products, racks, market, ideas, team, places, business, ai, core, sky }[choice.tab]!(w);
   return `<div class="card sheet">${head('Mission Board', w)}<div class="tabs">${tabs.filter(t => t[2] <= w.level).map(t => act('tab', t[1], t[0], t[0] === choice.tab ? 'on' : '')).join('')}</div><main>${body}</main></div>`;
 }
 function goals(w: World) {
@@ -99,7 +107,7 @@ function products(w: World) {
   const p = choice.plan, k = KINDS[p.kind], g = GENRE[p.genre], known = w.known[p.genre], left = 10 - p.mix[0] - p.mix[1] - p.mix[2], pool = w.machines.filter(m => m.slots && (m.mode ?? 'build') === 'build').reduce((s, m) => s + (m.s?.out ?? 0), 0) * projectSpeed(w);
   const share = pool / Math.max(1, w.projects.length + 1), news = w.projects.filter(q => q.type === 'new').length, full = w.projects.length >= projectSlots(w.level), many = w.products.length + news >= productSlots(w.level);
   const pickers = (label: string, list: string[], field: string, now: number) => `<h3>${label}</h3><div class="pick">${list.map((t, i) => act('plan', t, { [field]: i }, i === now ? 'on' : '')).join('')}</div>`;
-  const dev = w.projects.map(q => `<div class="row">${q.type === 'core' ? '' : logo(q.genre, q.logo, 36)}<div><strong>${esc(q.name)}</strong> <small>${q.type === 'update' ? 'Update' : q.type === 'core' ? 'Core stage' : `${KINDS[q.kind].name}, ${GENRE[q.genre].name}`}</small>${bar(q.done / q.work)}</div>${q.type === 'core' ? '' : act('cancel', choice.cancel === q.id ? 'Really stop' : 'Stop', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
+  const dev = w.projects.map(q => `<div class="row">${['core', 'sat', 'mind'].includes(q.type) ? '' : logo(q.genre, q.logo, 36)}<div><strong>${esc(q.name)}</strong> <small>${q.type === 'update' ? 'Update' : q.type === 'core' ? 'Core stage' : q.type === 'sat' || q.type === 'mind' ? 'Satellites' : `${KINDS[q.kind].name}, ${GENRE[q.genre].name}`}</small>${bar(q.done / q.work)}</div>${q.type === 'core' ? '' : act('cancel', choice.cancel === q.id ? 'Really stop' : 'Stop', q.id, choice.cancel === q.id ? 'warn' : '')}</div>`).join('');
   const live = [...w.products].sort((a, b) => b.income - a.income).map(q => { const u = updateBar(w, q); return `<div class="row live">${act('open', logo(q.genre, q.logo), `product:${q.id}`, 'plain')}<div><strong>${esc(q.name)}</strong> <small>v${q.version}, ${GENRE[q.genre].name}, score ${q.score}. ${esc(q.review)}</small>${q.viral ? `<b class="chip hot">Viral: ${VIRAL}x for ${clock(q.viral)}</b>` : ''}${q.copy ? `<b class="chip bad">Copied by ${RIVALS[q.copy.by].name}: ${Math.round((1 - COPIED) * 100)}% less. Update it!</b>` : ''}</div><span class="num">${cash(q.income)}/min</span>${send({ c: 'update', id: q.id }, 'Update', u.ready ? 'main' : '', full || w.projects.some(x => x.target === q.id))}${act('retire', choice.cancel === q.id ? 'Really retire' : 'Retire', q.id, choice.cancel === q.id ? 'warn' : '')}<div class="due ${u.ready ? 'ready' : ''}">${bar(u.v, u.color)}<small>${u.text}</small></div></div>`; }).join('');
   return `<div class="two"><section><h2>Plan a product</h2>
   <p class="note">Trend: <b>${GENRE[w.trend.genre].name}</b> (${KINDS[w.trend.kind].name}) earns 50% more for ${clock(w.trend.left)}.</p>
@@ -118,6 +126,7 @@ function products(w: World) {
 function racks(w: World) {
   const all = w.machines.filter(m => m.slots), modes = MODES.filter(q => q.level <= w.level);
   return `<div class="facts">${fact('Compute', `${big(w.compute)} cu`)}${fact('Running', `${all.filter(m => m.s?.on).length} of ${all.length}`)}${fact('Power used', `${big(all.reduce((s, m) => s + (m.s?.kw ?? 0), 0))} kW`)}</div>
+  ${all.length ? upgradeRow(w, all, 'Upgrade all racks') : ''}
   ${modes.length > 1 ? `<h3>Set all racks to</h3><div class="pick" style="margin-bottom:12px">${modes.map(q => send({ c: 'modeAll', mode: q.id }, q.name)).join('')}</div>` : ''}
   ${all.map((m, i) => `<div class="row"><div><strong>Rack ${String(i + 1).padStart(2, '0')}</strong> <small>${m.fault ? 'Broken' : View.state(m) || 'Running'}</small></div><span class="num">${big(m.s?.out ?? 0)} cu</span>${modes.length > 1 ? modes.map(q => send({ c: 'mode', id: m.id, mode: q.id }, q.name, m.mode === q.id ? 'on' : '')).join('') : ''}${act('open', 'Open', `machine:${m.id}`)}</div>`).join('') || '<p>No racks yet. Press B to open the shop.</p>'}`;
 }
@@ -184,11 +193,25 @@ function core(w: World) {
   const has = w.machines.some(m => m.kind === 'core'), busy = w.projects.find(p => p.type === 'core');
   return `<h2>The Gigawatt Core</h2><p style="margin:4px 0 12px">${has ? 'Each stage costs money and a lot of work from racks set to Products.' : 'First place the core. You find it in the shop under Endgame.'}</p>${CORE.map((s, i) => `<div class="row"><div><strong>${s.name}</strong> <small>${big(s.work)} work</small>${i === w.core.stage && busy ? bar(busy.done / busy.work, '#ff7fc0') : ''}</div>${i < w.core.stage ? '<span class="num">Complete</span>' : i === w.core.stage ? (busy ? '<small>Building</small>' : send({ c: 'core' }, `Build for ${cash(s.price)}`, 'main', !has || w.money < s.price)) : `<small>${cash(s.price)}</small>`}</div>`).join('')}`;
 }
+function swarmStats(w: World) { const s = w.swarm; return `<div class="big"><b>${s.sats.toLocaleString('en-US')}</b> <small>of ${SWARM.toLocaleString('en-US')} satellites</small></div>${bar(s.sats / SWARM, s.awake ? '#ff7fc0' : '')}<div class="facts" style="margin-top:12px">${fact('Orbits filled', `${Math.floor(s.sats / PER_PLANE)} of ${PLANES}`)}${fact('Flights', String(s.flights))}${fact('Computing power', `+${big(s.sats * SAT.cu)}`)}${fact('Income', `+${cash(s.sats * SAT.income)}`, 'a minute')}</div>`; }
+function sky(w: World) { return `<h2>The satellite swarm</h2><p style="margin:4px 0 12px">Rockets bring AI satellites into orbit. Each one adds computing power and income.</p>${swarmStats(w)}${act('open', 'Open the orbit view (O)', 'orbit', 'main')}`; }
+/** Shown over the Earth. Everything about the swarm is done from here. */
+export function orbit(w: World) {
+  const s = w.swarm, pad = w.machines.some(m => m.kind === 'pad'), job = w.projects.find(p => p.type === 'sat'), mind = w.projects.find(p => p.type === 'mind'), full = s.sats >= SWARM; let body = '';
+  if (s.count > 0) body = `<div class="big" style="text-align:center"><small>Liftoff in</small><br><b>${Math.ceil(s.count)}</b></div>`;
+  else if (s.ready) body = `<p class="note">The ${ROCKETS[s.ready - 1].name} is on the pad with ${ROCKETS[s.ready - 1].sats} satellites.</p>${send({ c: 'liftoff' }, 'Start the countdown', 'main')}`;
+  else if (job || mind) { const q = (job ?? mind)!; body = `<strong>${q.name}</strong> <small>${Math.floor(q.done / q.work * 100)}%</small>${bar(q.done / q.work)}<p style="margin-top:8px"><small>Racks set to Products work on it.</small></p>`; }
+  else if (s.awake) body = '<p class="note">The swarm is awake. It says hello, and asks how the garage is doing.</p>';
+  else if (full) body = `<p>Every orbit is full. Connect all satellites into one mind.</p>${send({ c: 'awaken' }, `Wake the swarm for ${cash(MIND.price)}`, 'main', w.money < MIND.price)}`;
+  else if (!pad) body = `<p>First place the launch pad. You find it in the shop under Endgame.</p>`;
+  else body = `<h3>Build a rocket</h3>${ROCKETS.map((r, i) => `<div class="row"><div><strong>${r.name}</strong><br><small>${r.sats} satellites, ${big(r.work)} work</small></div>${r.level > w.level ? `<small>Level ${r.level}</small>` : send({ c: 'rocket', size: i + 1 }, cash(r.price), 'main', w.money < r.price)}</div>`).join('')}`;
+  return `<div class="card sheet slim">${head('Orbit', w)}<main>${swarmStats(w)}${body}<p style="margin-top:12px"><small>Drag to turn the Earth and scroll to zoom. New satellites are orange.</small></p></main></div>`;
+}
 export function wardrobe(w: World) {
   const on = me()?.hat;
   return `<div class="card sheet slim">${head('Wardrobe', w)}<main><p style="margin-bottom:12px">What the company buys, everybody can wear. Press V to see your own robot.</p><div class="grid"><div class="item"><strong>No hat</strong><span>Just the antenna.</span><footer><span></span>${send({ c: 'hat', id: '' }, on ? 'Take off' : 'Wearing it', on ? '' : 'on')}</footer></div>${HATS.map(h => { const have = w.hats.includes(h.id); return `<div class="item"><strong>${h.name}</strong><footer><span class="cash">${have ? '' : cash(h.price)}</span>${send({ c: 'hat', id: h.id }, on === h.id ? 'Wearing it' : have ? 'Wear' : 'Buy', on === h.id ? 'on' : 'main', !have && w.money < h.price)}</footer></div>`; }).join('')}</div></main></div>`;
 }
 export function menu(w: World, high: boolean, solo: boolean) {
-  const keys = [['W A S D', 'Walk'], ['Shift', 'Run'], ['Mouse', 'Look (click the view first, or drag)'], ['Click', 'Place, lay or plug in'], ['E', 'Open, use, or hold to repair'], ['B', 'Shop'], ['Tab', 'Mission Board'], ['C', 'Pull, lay and connect a cable'], ['T', 'While placing: carry it yourself for 15% off'], ['H', 'High five'], ['4 5 6', 'Wave, dance or cheer'], ['V', 'See your own robot'], ['Q', 'Undo the last cable point'], ['X', 'Put a cable down, or remove one'], ['R', 'Turn a machine'], ['G', 'Move a machine'], ['F', 'Point something out to your team'], ['Enter', 'Chat']];
+  const keys = [['W A S D', 'Walk'], ['Shift', 'Run'], ['Mouse', 'Look (click the view first, or drag)'], ['Click', 'Place, lay or plug in'], ['E', 'Open, use, or hold to repair'], ['B', 'Shop'], ['Tab', 'Mission Board'], ['C', 'Pull, lay and connect a cable'], ['T', 'While placing: carry it yourself for 15% off'], ['H', 'High five'], ['4 5 6', 'Wave, dance or cheer'], ['Space', 'Jump, also onto low machines'], ['O', 'Orbit view, from level 13'], ['V', 'See your own robot'], ['Q', 'Undo the last cable point'], ['X', 'Put a cable down, or remove one'], ['R', 'Turn a machine'], ['U', 'Upgrade the rack you look at'], ['G', 'Move a machine'], ['F', 'Point something out to your team'], ['Enter', 'Chat']];
   return `<div class="card sheet slim">${head(esc(w.name), w)}<main><div class="pick">${act('quality', `Graphics: ${high ? 'high' : 'low'}`)}${act('mute', `Sound: ${muted ? 'off' : 'on'}`)}${act('music', `Music: ${musicOn ? 'on' : 'off'}`)}${act('guide', `Guide: ${choice.guide ? 'on' : 'off'}`)}${act('open', 'Wardrobe', 'wardrobe')}${act('leave', 'Save and leave', '', 'warn')}</div><p style="margin:12px 0"><small>${game.link?.example ? 'This is the example campus. Try anything you like: changes here are not kept, and your own company is safe.' : solo ? 'This company is saved in this browser only.' : 'This company is saved on the game server every 20 seconds, and when everyone leaves.'}</small></p><h3>In the company now</h3><p>${game.players.map(p => esc(p.name)).join(', ')}</p><h3>Controls</h3>${keys.map(([a, b]) => `<div class="row"><div>${b}</div><kbd>${a}</kbd></div>`).join('')}</main></div>`;
 }

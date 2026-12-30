@@ -10,7 +10,7 @@ import type { CableKind, Command, Machine, Mode, Player, World } from './types.t
 export function exampleWorld(name = 'Example campus'): World {
   const w = newWorld(name, 2026), me: Player = { id: 'builder', name: 'Example', color: '#ffffff', face: 0, x: 0, z: 0, yaw: 0, pitch: 0, coffee: 0 };
   const go = (c: Command) => apply(w, me, c, () => {}), last = () => w.machines.at(-1)!;
-  w.level = LEVELS.length; w.location = PLACES.length - 1; w.money = 1e12;
+  w.level = LEVELS.length - 1; w.location = PLACES.length - 1; w.money = 1e12;
   const put = (kind: string, x: number, z: number, r = 0): Machine => { go({ c: 'place', kind, x, z, r }); return last(); };
   const wire = (kind: CableKind, from: Machine, to: Machine) => { go({ c: 'cstart', id: from.id, kind }); go({ c: 'cplug', id: to.id }); };
 
@@ -37,7 +37,8 @@ export function exampleWorld(name = 'Example campus'): World {
   // The team, a place to relax and the Gigawatt Core.
   for (let i = 0; i < 6; i++) { const d = put('desk', -17 + (i % 3) * 2.25, 5 + Math.floor(i / 3) * 3); go({ c: 'hire', id: d.id, role: (['technician', 'developer', 'marketer'] as const)[i % 3] }); }
   put('dock', -9, 5); put('dock', -9, 7); put('coffee', -19, 11, 1);
-  put('core', 0, 7.5); w.core.stage = 2;
+  put('core', 0, 7.5); w.core.stage = 4;
+  put('pad', -6, 11.5); w.swarm = { sats: 396, flights: 9, ready: 2, count: 0, awake: false };
   for (const [kind, x, z, r] of [['rug', 13, 8, 0], ['sofa', 13, 10, 2], ['tank', 15.5, 10, 2], ['plant', 11.4, 10, 0], ['lamp', 17, 10, 0], ['arcade', 18.5, 10, 2], ['pong', 17.5, 6.5, 0], ['neon', 9.5, 10, 2], ['trophy', 9.5, 7, 0]] as const) put(kind, x, z, r);
 
   for (const p of [0, 1, 2, 3]) w.perks.push(PERKS.find(q => q.place === p)!.id);

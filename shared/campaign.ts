@@ -1,4 +1,5 @@
 import { CORE, DEF, PLACES } from './catalog.ts';
+import { SWARM } from './orbit.ts';
 import type { World } from './types.ts';
 
 export interface Goal { text: string; hint: string; target: number; value: (w: World) => number; money?: boolean }
@@ -64,9 +65,20 @@ export const LEVELS: Level[] = [
     goal('Have 5 employees and 2 drones', 7, w => Math.min(5, w.machines.filter(m => m.worker && m.worker.role !== 'drone').length) + Math.min(2, has(w, 'dock')), 'Desks and drone docks are in the shop under Team.'),
     racksUp(28), compute(220000), goal('Train the third AI model', 3, w => w.model.gen, 'Set more racks to Training.'),
   ] },
-  { name: 'Gigawatt', chapter: 'The campus', reward: 0, story: 'It started with one rack in a garage. Now light up the sky.', goals: [
+  { name: 'Gigawatt', chapter: 'The campus', reward: 15000000, story: 'It started with one rack in a garage. Now light up the sky.', goals: [
     goal('Place the Gigawatt Core', 1, w => has(w, 'core'), 'It needs a lot of floor space.'),
     goal('Complete all four stages', CORE.length, w => w.core.stage, 'Pay for each stage on the Mission Board. Racks set to Products build it.'),
+  ] },
+  { name: 'Countdown', chapter: 'The sky', reward: 6000000, story: 'The campus is full. Somebody looks up and says: there is plenty of room there.', goals: [
+    goal('Place the launch pad', 1, w => has(w, 'pad'), 'It is in the shop under Endgame, and needs 4 by 4 meters.'),
+    goal('Bring your first 12 AI satellites into orbit', 12, w => w.swarm.sats, 'Press O for the orbit view. Build a rocket there, then start the countdown.'),
+  ] },
+  { name: 'Constellation', chapter: 'The sky', reward: 20000000, story: 'On a clear night, children point at a line of moving stars. Those are yours.', goals: [
+    goal('Have 240 satellites in orbit', 240, w => w.swarm.sats, 'The Heron carries 60 at once. Every satellite adds computing power and income.'),
+  ] },
+  { name: 'The Swarm', chapter: 'The sky', reward: 0, story: 'One satellite is a machine. A thousand of them could be something else.', goals: [
+    goal(`Complete the swarm of ${SWARM.toLocaleString('en-US')} satellites`, SWARM, w => w.swarm.sats, 'The Albatross carries 240 at once.'),
+    goal('Wake the swarm', 1, w => (w.swarm.awake ? 1 : 0), 'When every orbit is full, connect them all in the orbit view.'),
   ] },
 ];
 export const goalsDone = (w: World) => LEVELS[w.level - 1].goals.every(x => x.value(w) >= x.target);

@@ -1,4 +1,4 @@
-import { newWorld } from '../../shared/sim.ts';
+import { carryOn, newWorld } from '../../shared/sim.ts';
 import { Room, type ToClient, type ToServer } from '../../shared/room.ts';
 import { exampleWorld } from '../../shared/example.ts';
 import type { World } from '../../shared/types.ts';
@@ -19,7 +19,7 @@ export async function hasServer() {
   try { const r = await fetch('/health', { signal: AbortSignal.timeout(20000) }); return r.ok && (await r.text()) === 'ok'; } catch { return false; }
 }
 
-export const soloSave = (): World | null => { try { const w = JSON.parse(store.get(SOLO) ?? 'null') as World | null; return w?.v === 1 ? { ...newWorld('Solo'), ...w } : null; } catch { return null; } };
+export const soloSave = (): World | null => { try { const w = JSON.parse(store.get(SOLO) ?? 'null') as World | null; return w?.v === 1 ? carryOn({ ...newWorld('Solo'), ...w }) : null; } catch { return null; } };
 /** The same company rules, but run inside this browser. */
 export function playSolo(look: Look, start: 'saved' | 'fresh' | 'example', on: (m: ToClient) => void): Link {
   const example = start === 'example', room = new Room(example ? exampleWorld() : (start === 'saved' && soloSave()) || newWorld('Solo company', Math.floor(Math.random() * 2 ** 31)));

@@ -13,7 +13,8 @@ import type { Cable, Machine, Player, Vec2, World } from '../../shared/types.ts'
 import { big, cash, clock, game, held } from './game';
 import { store } from './net';
 import { bot, drone, type Bot } from './world/bot';
-import { buildMachine, drawFace, looksLike, modeColor, rackFace } from './world/machines';
+import { buildMachine, drawFace, looksLike, modeColor, rackFace, rocket } from './world/machines';
+import { Orbit } from './world/orbit';
 import { glow, time } from './world/materials';
 import { Batches, type Placed } from './world/batches';
 import { outside } from './world/sky';
@@ -23,7 +24,7 @@ import { buildPlace, type Room } from './world/places';
 import { bake, cable, fromChunks, mesh, type Chunk, type Screen, type V3 } from './world/shapes';
 
 interface Shown { root: THREE.Group; parts: Placed; look: string; face?: Screen; said?: string; alarm: THREE.Mesh; person?: Bot; who?: string }
-interface Walker { root: THREE.Object3D; bot?: Bot; x: number; z: number; yaw: number; target: { x: number; z: number; yaw: number; pitch: number }; key: string; moving: number; emote?: string; until?: number }
+interface Walker { root: THREE.Object3D; bot?: Bot; x: number; z: number; yaw: number; target: { x: number; z: number; yaw: number; pitch: number; y?: number }; key: string; moving: number; emote?: string; until?: number; up?: number }
 const STAFF_COLOR: Record<string, string> = { technician: '#f2b01e', developer: '#8f6be8', marketer: '#e85c8a' };
 export const EYE = 1.55;
 
@@ -87,7 +88,7 @@ export class View {
     const seen = new Set<number>(); let n = 0; this.numbers.clear();
     for (const m of w.machines) {
       seen.add(m.id);
-      const num = m.slots ? ++n : 0, on = !!m.s?.on, stage = w.core.stage, look = looksLike(m, num, on, stage); this.numbers.set(m.id, num);
+      const num = m.slots ? ++n : 0, on = !!m.s?.on, stage = m.kind === 'pad' ? w.swarm.ready : w.core.stage, look = looksLike(m, num, on, stage); this.numbers.set(m.id, num);
       let s = this.machines.get(m.id);
       if (!s || s.look !== look) {
         if (s) { this.scene.remove(s.root); s.parts.remove(); }
@@ -154,9 +155,9 @@ export class View {
       const k = 1 - Math.exp(-dt * 12), dx = to.x - q.x, dz = to.z - q.z; q.x += dx * k; q.z += dz * k;
       q.moving = Math.hypot(dx, dz) > 0.03 ? 0.2 : q.moving - dt;
       q.yaw += Math.atan2(Math.sin(to.yaw - q.yaw), Math.cos(to.yaw - q.yaw)) * k;
-      q.root.position.set(q.x, y, q.z); q.root.rotation.y = q.yaw; q.bot?.animate(t, q.moving > 0, working, to.pitch, t < (q.until ?? 0) ? q.emote : ''); this.now = t; q.target = to; return q;
+      const up = to.y ?? 0; q.up = (q.up ?? 0) + (up - (q.up ?? 0)) * Math.min(1, dt * 18); q.root.position.set(q.x, y + q.up, q.z); q.root.rotation.y = q.yaw; q.bot?.animate(t, q.moving > 0, working, to.pitch, t < (q.until ?? 0) ? q.emote : ''); this.now = t; q.target = to; return q;
     };
-    for (const p of game.players) if (p.id !== game.you || this.third) { const holds = w.cables.some(c => c.holder === p.id) || w.crates.some(c => c.holders.includes(p.id)); step(p.id, p.color + p.face + (p.hat ?? ''), () => { const b = bot(p.color, p.face, false, p.hat); return { root: b.root, bot: b }; }, p.id === game.you ? { x: this.eye.x, z: this.eye.z, yaw: this.eyeYaw + Math.PI, pitch: 0 } : { x: p.x, z: p.z, yaw: p.yaw + Math.PI, pitch: p.pitch }, 0, holds); }
+    for (const p of game.players) if (p.id !== game.you || this.third) { const holds = w.cables.some(c => c.holder === p.id) || w.crates.some(c => c.holders.includes(p.id)); step(p.id, p.color + p.face + (p.hat ?? ''), () => { const b = bot(p.color, p.face, false, p.hat); return { root: b.root, bot: b }; }, p.id === game.you ? { x: this.eye.x, z: this.eye.z, yaw: this.eyeYaw + Math.PI, pitch: 0, y: this.eye.y - EYE } : { x: p.x, z: p.z, yaw: p.yaw + Math.PI, pitch: p.pitch, y: p.y }, 0, holds); }
     for (const h of w.helpers) {
       const home = w.machines.find(m => m.id === h.id), job = w.machines.find(m => m.id === h.job); if (!home?.worker) continue;
       const fly = home.worker.role === 'drone', id = `h${h.id}`, old = this.walkers.get(id), at = job ?? home, dx = at.x - h.x, dz = at.z - h.z, far = Math.hypot(h.x - (old?.x ?? h.x), h.z - (old?.z ?? h.z)) > 0.15;
@@ -187,6 +188,22 @@ export class View {
     });
   }
 
+  /** The view of the Earth, made when somebody opens it for the first time. */
+  orbit: Orbit | null = null; orbiting = false; touched = 0;
+  showOrbit(on: boolean) { this.orbiting = on; if (on) this.orbit ??= new Orbit(); }
+  /** A rocket on its way up through the roof. */
+  private flight: { root: THREE.Object3D; flame: THREE.Mesh; at: number; last: number } | null = null; private flew = -1; private stood = 0;
+  private fly(w: World, t: number) {
+    const s = w.swarm, pad = w.machines.find(m => m.kind === 'pad');
+    if (this.flew >= 0 && s.flights > this.flew && pad && this.stood) {
+      const root = new THREE.Group(), flame = mesh(new THREE.ConeGeometry(0.3 + this.stood * 0.1, 2.2, 20, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.9, 0.5), transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }), [0, -1, 0], false);
+      flame.rotation.x = Math.PI; root.add(fromChunks(bake(rocket(this.stood))), flame); root.position.set(pad.x, 0.36, pad.z); this.scene.add(root); if (this.flight) this.scene.remove(this.flight.root); this.flight = { root, flame, at: t, last: pad.x };
+    }
+    this.flew = s.flights; if (s.ready) this.stood = s.ready;
+    const f = this.flight; if (!f) return; const a = t - f.at, y = 0.36 + a * a * 0.55;
+    f.root.position.set(f.last + (a < 2 ? Math.sin(t * 60) * 0.012 : 0), y, f.root.position.z); f.flame.scale.set(1, 0.8 + Math.random() * 0.4, 1); if (y > 8) { this.scene.remove(f.root); this.flight = null; }
+  }
+
   /** Where the hand of the player is, so that a held cable can hang from it. */
   /** Shown behind the start screen. */
   demo: World | null = null;
@@ -198,7 +215,7 @@ export class View {
       const mine = held(); if (mine && this.handAt) this.lay(w, mine, this.handAt, this.handPlug ?? undefined);
       for (const c of w.cables) if (c.holder && c.holder !== game.you) { const p = game.players.find(q => q.id === c.holder); if (p) { const q = this.where(p); this.lay(w, c, [q.x - Math.sin(p.yaw) * 0.45, 0.45, q.z - Math.cos(p.yaw) * 0.45]); } }
       const h = hour(w), light = daylight(h); outside.uniforms.day.value = light; outside.uniforms.hour.value = h; this.room?.day(light); this.scene.environmentIntensity = 0.22 + 0.12 * light;
-      this.people(w, t, dt);
+      this.people(w, t, dt); this.fly(w, t);
       for (const c of w.crates) {
         const q = this.props.get(`crate${c.id}`); if (!q) continue;
         const mine = c.holders.includes(game.you), k = 1 - Math.exp(-dt * (mine ? 9 : 7)); let x = q.x, z = q.z;
@@ -215,6 +232,7 @@ export class View {
         this.lights.forEach((l, i) => { const n = near[i]; l.intensity = n && n.d < 9 ? 0.9 : 0; if (n) { const a = n.m.r * Math.PI / 2; l.position.set(n.m.x + Math.sin(a) * 0.82, 1.2, n.m.z + Math.cos(a) * 0.82); l.color.set(modeColor[n.m.mode ?? 'build']); } });
       }
     }
+    if (this.orbiting && this.orbit && w) { this.orbit.update(w.swarm, t, dt, innerWidth / innerHeight, t - this.touched > 4); this.renderer.render(this.orbit.scene, this.orbit.camera); return; }
     this.renderer.shadowMap.needsUpdate = this.frame % (this.high ? 2 : 6) === 1;
     // Low quality skips the extra passes, for computers without a real graphics card.
     if (this.high) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);

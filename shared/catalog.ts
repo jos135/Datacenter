@@ -23,7 +23,7 @@ export const PARTS: Part[] = [
 export const PART = Object.fromEntries(PARTS.map(x => [x.id, x])) as Record<string, Part>;
 
 // ---------- Machines ----------
-export type Role3 = 'rack' | 'source' | 'hub' | 'mix' | 'desk' | 'dock' | 'coffee' | 'core' | 'decor';
+export type Role3 = 'rack' | 'source' | 'hub' | 'mix' | 'desk' | 'dock' | 'coffee' | 'core' | 'pad' | 'decor';
 export interface Def {
   id: string; name: string; group: string; role: Role3; price: number; level: number; w: number; d: number; h: number; about: string;
   feeds?: CableKind; capacity?: number; ports: number; boost?: number; /** A combiner: how many of its sockets take in, and what it adds to every machine that feeds it. */ ins?: number; bonus?: number; solid: boolean; fault?: string;
@@ -90,7 +90,8 @@ export const DEFS: Def[] = [
   m('tank', 'Fish tank', 'Style', 'decor', 6000, 5, 1.35, 0.55, 1.4, 'Liquid cooling, with fish.'),
   m('pong', 'Ping-pong table', 'Style', 'decor', 9000, 6, 2.45, 1.4, 0.95, 'Press E to play. Good for team spirit.'),
   m('trophy', 'Golden trophy', 'Style', 'decor', 500000, 9, 0.55, 0.55, 1.45, 'For winning at being you.'),
-  m('core', 'Gigawatt Core', 'Endgame', 'core', 5000000, 12, 5, 5, 4.5, 'The last thing you will ever need to build.'),
+  m('core', 'Gigawatt Core', 'Endgame', 'core', 5000000, 12, 5, 5, 4.5, 'A small sun of your own. Built in four stages.'),
+  m('pad', 'Launch pad', 'Endgame', 'pad', 4000000, 13, 4, 4, 1, 'Rockets with AI satellites leave from here.'),
 ];
 export const DEF = Object.fromEntries(DEFS.map(x => [x.id, x])) as Record<string, Def>;
 export const RESALE = 0.6;

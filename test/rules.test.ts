@@ -8,9 +8,11 @@ import { productName } from '../shared/names.ts';
 import { cozy, CRISIS_SLOWDOWN, newMachine, startCrisis } from '../shared/crew.ts';
 import { COPIED, onLaunch, onUpdate, rank, tickMarket, VIRAL } from '../shared/market.ts';
 import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
-import { newWorld, scoreOf, tick, updateDue } from '../shared/sim.ts';
+import { newWorld, rackSpec, scoreOf, tick, updateDue } from '../shared/sim.ts';
 import type { CableKind, Command, Player, World } from '../shared/types.ts';
 import { guide, type Hint } from '../shared/guide.ts';
+import { planUpgrades } from '../shared/upgrade.ts';
+import { COUNTDOWN, SAT, SWARM } from '../shared/orbit.ts';
 import { exampleFacts, exampleWorld } from '../shared/example.ts';
 import { readWorld } from '../server/saves.ts';
 import { DAY, daylight, hour } from '../shared/style.ts';
@@ -172,6 +174,24 @@ test('a combiner joins sources, adds a bonus and feeds from the front', () => {
 
 test('the example campus runs at full strength and loads as a save', () => {
   const w = exampleWorld(), f = exampleFacts(w); assert.equal(f.racks, 80); assert.equal(f.running, 80); assert.ok(f.load < 1); const copy = readWorld(JSON.stringify(w)); run(copy, 60); assert.ok(copy.compute > 5e5 && copy.income > 0);
+});
+
+test('rockets fill the sky, and the swarm can wake up', () => {
+  const w = newWorld('S', 2), me = player(), go = (c: Command) => apply(w, me, c, quiet); w.level = 13; w.location = 3; w.money = 1e9;
+  assert.throws(() => go({ c: 'rocket', size: 1 }), /launch pad/); go({ c: 'place', kind: 'pad', x: 0, z: 0, r: 0 }); assert.throws(() => go({ c: 'rocket', size: 2 }), /level 14/); assert.throws(() => go({ c: 'liftoff' }));
+  go({ c: 'rocket', size: 1 }); assert.throws(() => go({ c: 'rocket', size: 1 })); w.projects[0].done = w.projects[0].work; run(w, 0.5); assert.equal(w.swarm.ready, 1); go({ c: 'liftoff' }); assert.throws(() => go({ c: 'liftoff' })); run(w, COUNTDOWN - 1); assert.equal(w.swarm.sats, 0); run(w, 2); assert.equal(w.swarm.sats, 12); assert.equal(w.level, 14); assert.ok(w.compute >= 12 * SAT.cu && w.income >= 12 * SAT.income);
+  assert.throws(() => go({ c: 'awaken' })); w.swarm.sats = SWARM - 5; w.swarm.ready = 3; go({ c: 'liftoff' }); run(w, COUNTDOWN + 1); assert.equal(w.swarm.sats, SWARM); assert.throws(() => go({ c: 'rocket', size: 1 }), /full/); go({ c: 'awaken' }); w.projects[0].done = w.projects[0].work; run(w, 2); assert.ok(w.swarm.awake && w.finished);
+});
+
+test('a company that finished the old campaign goes on with the satellites', () => {
+  const w = newWorld('Old', 2); Object.assign(w, { level: 12, finished: true, location: 3 }); w.core.stage = 4; const old = JSON.parse(JSON.stringify(w)); delete old.swarm; const back = readWorld(JSON.stringify(old)); assert.equal(back.finished, false); back.money = 1e8; apply(back, player(), { c: 'place', kind: 'core', x: 0, z: 0, r: 0 }, quiet); run(back, 1); assert.equal(back.level, 13); assert.equal(back.swarm.sats, 0);
+});
+
+test('racks are upgraded in place, one or all, within the budget', () => {
+  const g = garage(); g.wire(g.gen.id, 'power'); g.wire(g.cool.id, 'coolant'); g.wire(g.net.id, 'network'); const cables = JSON.stringify(g.w.cables), was = rackSpec(g.rack).out;
+  g.w.level = 12; g.w.money = 5000; g.go({ c: 'improve', id: g.rack.id }); assert.ok(g.w.money >= 0 && rackSpec(g.rack).out > was && !rackSpec(g.rack).missing);
+  g.w.money = 1e9; g.go({ c: 'improve' }); assert.equal(g.rack.kind, 'rack7'); assert.deepEqual(g.rack.slots!.slice(0, 7), ['g6', 'g6', 'g6', 'g6', 'c4', 'r4', 'd3']); assert.equal(JSON.stringify(g.w.cables), cables); assert.throws(() => g.go({ c: 'improve' }), /no better/);
+  const w = exampleWorld(); for (const m of w.machines) if (m.slots) { m.kind = 'rack1'; m.slots = ['g1', null, null, null, 'c1', 'r1', null, 'p1']; } w.money = 1e9; const t = performance.now(); assert.equal(planUpgrades(w, w.machines.filter(m => m.slots)).changes.length, 80); assert.ok(performance.now() - t < 400, `took ${performance.now() - t} ms`);
 });
 
 test('patches bring a copy exactly up to date', () => {

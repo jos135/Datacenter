@@ -3,6 +3,7 @@ import { goalsDone, LEVELS } from './campaign.ts';
 import { andList, CRISES, slowdown, spiritBoost, stat, tickCrew, together } from './crew.ts';
 import { fx, knows } from './research.ts';
 import { boost, HEAT, onLaunch, onUpdate, tickMarket } from './market.ts';
+import { newSwarm, ROCKETS, SAT, tickSwarm } from './orbit.ts';
 import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
 
 export type Emit = (e: GameEvent) => void;
@@ -21,7 +22,7 @@ export function newWorld(name: string, seed = 1): World {
     machines: [], cables: [], projects: [], products: [], helpers: [],
     trend: { kind: 'game', genre: 'farm', left: 420 }, known: {},
     counts: { launches: { app: 0, game: 0, saas: 0 }, biggest: -1, best: 0, updates: 0, repairs: 0, streak: 0 },
-    coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, nextFault: 60,
+    coins: 0, coinPrice: 100, coinHistory: [100], model: { gen: 0, done: 0 }, ai: { open: false, users: 0 }, core: { stage: 0 }, swarm: newSwarm(), nextFault: 60,
     crates: [], crisis: null, nextCrisis: 240, spirit: 0, fiveIn: 0, crew: [],
     rivals: [], deals: [], dealsDone: 0, heat: null, nextSurprise: 60, news: [],
     research: { points: 0, done: [] }, perks: [], hats: [],
@@ -116,6 +117,8 @@ export function scoreOf(w: World, pl: Plan) {
 }
 
 function launch(w: World, p: Project, emit: Emit) {
+  if (p.type === 'sat') { w.swarm.ready = p.target!; emit({ type: 'good', text: `The ${ROCKETS[p.target! - 1].name} stands on the launch pad, loaded with satellites.`, sound: 'level' }); return; }
+  if (p.type === 'mind') { w.swarm.awake = true; emit({ type: 'good', text: 'The swarm thinks as one.', sound: 'level' }); return; }
   if (p.type === 'core') {
     w.core.stage++;
     emit({ type: 'good', text: `Gigawatt Core: ${CORE[w.core.stage - 1].name} is complete.`, sound: 'level' });
@@ -163,15 +166,21 @@ function helpers(w: World, dt: number, emit: Emit) {
   }
 }
 
+/** The campaign grew after some companies had already finished it. They simply go on with the next level. */
+export const carryOn = (w: World) => { if (w.finished && w.level < LEVELS.length) w.finished = false; return w; };
+
 /** Moves the whole company forward by dt seconds. */
 export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   w.clock += dt;
   const { pool, kw, running } = utilities(w, dt, emit);
 
+  // Satellites work along with the racks that are set to build.
+  const orbit = w.swarm.sats * SAT.cu; w.compute = r2(w.compute + orbit); pool.build += orbit;
+
   // Products in development share the racks that are set to build.
   let left = pool.build * projectSpeed(w) * dt, waiting = w.projects.slice().sort((a, b) => (a.work - a.done) - (b.work - b.done));
   while (waiting.length && left > 1e-9) {
-    const p = waiting.shift()!, cap = p.type === 'core' ? Infinity : p.work / minSeconds(p.type === 'update' ? 0 : p.scope) * dt;
+    const p = waiting.shift()!, cap = ['core', 'sat', 'mind'].includes(p.type) ? Infinity : p.work / minSeconds(p.type === 'update' ? 0 : p.scope) * dt;
     const give = Math.min(left / (waiting.length + 1), cap, p.work - p.done);
     p.done += give; left -= give;
   }
@@ -181,6 +190,7 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   const hl = halfLife(w);
   let income = 0;
   for (const p of w.products) { p.age += dt; p.income = r2(p.peak * 0.5 ** (p.age / hl) * boost(p) * fx(w, 'legend', 1.1)); income += p.income; }
+  income += w.swarm.sats * SAT.income;
   income += pool.rent * RATE.rent * 60;
   if (w.ai.open) {
     const demand = aiDemand(w.model.gen) * (1 + 0.15 * Math.min(6, staff(w, 'marketer'))), target = Math.min(demand, pool.ai) * 25;
@@ -223,13 +233,13 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
       if (ok.length && broken.length < 1 + w.location) breakIt(w, ok[Math.floor(random(w) * ok.length)], emit);
     }
   }
-  helpers(w, dt, emit);
+  helpers(w, dt, emit); tickSwarm(w, dt, emit);
   tickCrew(w, dt, players, emit); tickMarket(w, dt, pool.rent, emit);
 
   if (!w.finished && goalsDone(w)) {
     const l = LEVELS[w.level - 1];
     w.money += l.reward;
-    if (w.level === LEVELS.length) { w.finished = true; emit({ type: 'win', text: 'The Gigawatt Core is shining. You built it together.', sound: 'level' }); }
+    if (w.level === LEVELS.length) { w.finished = true; emit({ type: 'win', text: 'A thousand small minds circle the Earth, and they all started in your garage.', sound: 'level' }); }
     else { w.level++; emit({ type: 'level', text: `Level ${w.level}: ${LEVELS[w.level - 1].name}`, sound: 'level' }); }
   }
 }

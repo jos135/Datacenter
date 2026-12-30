@@ -14,7 +14,7 @@ import { big, cash, clock, cmd, esc, game, me } from './game';
 import { hasServer, Online, playSolo, soloSave, store, type Company, type Handlers, type Look } from './net';
 import { muted, play, setHum, setMuted, wake } from './sound';
 import { morph } from './ui/morph';
-import { board, choice, dealBar, newLogo, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
+import { board, choice, dealBar, newLogo, orbit, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { logo } from './ui/logo';
 import { music, musicOn, setMusic } from './music';
 import { guide, GUIDE_STEPS, type Hint } from '../../shared/guide.ts';
@@ -30,14 +30,15 @@ let open: { name: string; id: number } | null = null, shown = '', pressing = fal
 function draw(force = false) {
   const w = game.world, p = $('panel'); p.hidden = !open || !w; if (!open || !w) return;
   if (!force && pressing) return;
-  const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'wardrobe' ? wardrobe(w) : open.name === 'product' ? storePage(w, open.id) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
+  const html = open.name === 'shop' ? shop(w) : open.name === 'board' ? board(w) : open.name === 'orbit' ? orbit(w) : open.name === 'wardrobe' ? wardrobe(w) : open.name === 'product' ? storePage(w, open.id) : open.name === 'menu' ? menu(w, view.high, !!game.link?.solo) : machine(w, open.id);
   if (!html) { ui.close(); return; }
   if (html === shown) return;
   morph(p, shown = html);
 }
+const orbitMode = (on: boolean) => { view.showOrbit(on); document.body.classList.toggle('orbit', on); };
 const ui: Ui = {
-  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; open = { name, id }; controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
-  close() { if (!open) return; open = null; shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
+  open(name, id = 0) { choice.sell = choice.cancel = 0; shown = ''; open = { name, id }; orbitMode(name === 'orbit'); controls.keys.clear(); controls.placing = null; controls.unlock(); play('click'); draw(true); $('panel').querySelector('main')?.scrollTo(0, 0); },
+  close() { if (!open) return; open = null; orbitMode(false); shown = ''; $('panel').hidden = true; $('panel').innerHTML = ''; view.canvas.focus(); if (game.world) controls.lock(); },
   isOpen: () => !!open || !$('chatform').hidden || !$('start').hidden,
   chat() { controls.keys.clear(); controls.unlock(); $('chatform').hidden = false; $('chattext').focus(); },
   toast(text, type = 'toast') { const el = document.createElement('div'); el.className = `card toast ${type}`; el.textContent = text; $('toasts').append(el); while ($('toasts').children.length > 4) $('toasts').firstChild!.remove(); setTimeout(() => el.remove(), Math.max(3500, text.length * 75)); },
@@ -173,7 +174,7 @@ function hud() {
   html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}${w.deals.filter(d => d.on).map(d => `<div class="goal deal"><span>${clock(d.left)}</span>${esc(d.client)}<small>${dealText(d)}</small>${dealBar(d)}</div>`).join('')}${w.deals.some(d => !d.on) ? '<div class="goal deal"><small>A big customer is waiting on the Market tab.</small></div>' : ''}${w.level > 1 && perkChoice(w) >= 0 ? '<div class="goal deal"><small>Choose a perk for your company on the Research tab.</small></div>' : w.level > 1 && TOPICS.some(q => q.level <= w.level && q.cost <= w.research.points && !knows(w, q.id) && (!q.needs || knows(w, q.needs))) ? '<div class="goal deal"><small>You have enough ideas for new research.</small></div>' : ''}`);
   html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span><span class="card">${String(Math.floor(hour(w) * 24)).padStart(2, '0')}:${String(Math.floor(hour(w) * 144 % 6) * 10).padStart(2, '0')}</span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
   const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => Number(!!(b.viral || b.copy)) - Number(!!(a.viral || a.copy)) || b.age - a.age).slice(0, 4);
-  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${p.type === 'core' ? '' : logo(p.genre, p.logo, 20)}${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''} ${p.viral ? 'viral' : p.copy ? 'copied' : ''}"><span>${p.viral ? `Viral ${clock(p.viral)}` : p.copy ? 'Copied, update!' : u.text}</span>${logo(p.genre, p.logo, 20)}<b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
+  html('work', w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${['core', 'sat', 'mind'].includes(p.type) ? '' : logo(p.genre, p.logo, 20)}${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''} ${p.viral ? 'viral' : p.copy ? 'copied' : ''}"><span>${p.viral ? `Viral ${clock(p.viral)}` : p.copy ? 'Copied, update!' : u.text}</span>${logo(p.genre, p.logo, 20)}<b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
   const cr = w.crisis; $('crisis').hidden = !cr;
   if (cr) html('crisis', `<span>${clock(cr.left)}</span><strong>${CRISES[cr.type].name}</strong><p>${CRISES[cr.type].about}</p><div class="bar"><i style="width:${(1 - cr.spots.length / cr.total) * 100}%;background:var(--green)"></i></div><small>${cr.total - cr.spots.length} of ${cr.total} fixed. Hold E at each one${game.players.length > 1 ? ', and split up for a team bonus' : ''}.</small>`);
   setHum(w.machines.filter(m => m.s?.on).length);
@@ -184,11 +185,17 @@ function prompt() {
   const bar = document.querySelector<HTMLElement>('#hold i'); if (bar) bar.style.width = `${controls.repair * 100}%`;
 }
 
+// Everybody hears the countdown, and the Earth can be turned by dragging.
+let ticked = 0; function countdown(n: number) { const s = Math.ceil(n); if (s !== ticked) { ticked = s; if (s > 0) { play('beep'); if (!open && (s === 10 || s < 4)) ui.toast(`Liftoff in ${s}`); } } }
+let turning = false; const canvas = view.canvas;
+canvas.addEventListener('pointerdown', () => { turning = view.orbiting; }); addEventListener('pointerup', () => { turning = false; });
+canvas.addEventListener('pointermove', e => { if (turning && view.orbiting) { view.orbit!.turn(e.movementX, e.movementY); view.touched = timer.getElapsed(); } });
+canvas.addEventListener('wheel', e => { if (view.orbiting) view.orbit!.zoom(Math.sign(e.deltaY)); }, { passive: true });
 const timer = new THREE.Timer(); let frames = 0, since = 0, slow = 0;
 view.renderer.setAnimationLoop(() => {
   timer.update(); const real = timer.getDelta(), dt = Math.min(real, 0.05), t = timer.getElapsed();
   if (game.world) {
-    controls.update(dt); tags(); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis); }
+    controls.update(dt); if (!view.orbiting) tags(); countdown(game.world.swarm.count); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis); }
     for (const b of [...bits]) { b.life -= dt; b.v.y -= dt * 2.6; b.v.multiplyScalar(1 - dt * 0.9); b.m.position.addScaledVector(b.v, dt); b.m.rotation.set(t * b.spin, t * b.spin * 0.7, 0); if (b.life < 0 || b.m.position.y < 0) { view.scene.remove(b.m); bits.splice(bits.indexOf(b), 1); } }
   } else { view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
   view.render(t, dt);

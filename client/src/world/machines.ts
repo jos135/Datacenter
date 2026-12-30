@@ -231,6 +231,25 @@ function core(stage: number) {
   return g;
 }
 
+const hullOf = [0.32, 0.45, 0.62], tall = [3.2, 4.3, 5.6];
+/** A rocket. Bigger ones carry more satellites. */
+export function rocket(size: number) {
+  const g = new THREE.Group(), r = hullOf[size - 1], h = tall[size - 1], white = std('#eceff0', 0.35, 0.1), band = [M.orange, M.teal, M.yellow][size - 1];
+  g.add(cyl(r, h * 0.62, white, [0, h * 0.4, 0], undefined, 32), cyl(r * 1.01, h * 0.07, band, [0, h * 0.62, 0], undefined, 32), cyl(r * 1.01, h * 0.04, M.dark, [0, h * 0.2, 0], undefined, 32), cyl(r, h * 0.12, white, [0, h * 0.77, 0], r * 0.72, 32), cyl(r * 0.72, h * 0.15, band, [0, h * 0.905, 0], 0.03, 32));
+  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4, fin = box(0.05, h * 0.18, r * 0.9, band, [Math.sin(a) * r * 1.3, h * 0.13, Math.cos(a) * r * 1.3], 0.01); fin.rotation.y = a; g.add(fin); }
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; g.add(cyl(r * 0.36, h * 0.09, M.dark, [Math.sin(a) * r * 0.45, h * 0.045, Math.cos(a) * r * 0.45], r * 0.2, 16)); }
+  const eye = mesh(new THREE.SphereGeometry(r * 0.3, 20, 14), M.cyan, [0, h * 0.5, r * 0.88], false); eye.scale.z = 0.4; g.add(eye); return g;
+}
+/** The pad, with a shaft to the roof. A rocket stands on it when one is ready. */
+function launchPad(ready: number) {
+  const g = new THREE.Group(); g.add(box(3.94, 0.24, 3.94, M.dark, [0, 0.12, 0], 0.04), cyl(1.5, 0.12, M.steel, [0, 0.29, 0], undefined, 48), cyl(1.1, 0.02, M.black, [0, 0.355, 0], undefined, 48));
+  const stripes = decal(3.4, 0.18, '/////////////////////', '#f2b01e'); stripes.position.set(0, 0.13, 1.975); g.add(stripes);
+  for (const x of [-1.75, 1.75]) for (const z of [-1.75, 1.75]) { g.add(box(0.16, 7.5, 0.16, M.yellow, [x, 3.95, z], 0.02)); for (const y of [2.4, 4.8]) g.add(box(0.2, 0.08, 0.2, M.amber, [x, y, z], 0.01)); }
+  for (const y of [2.5, 4.9, 7.5]) for (const s of [-1, 1]) g.add(box(3.4, 0.09, 0.09, M.steel, [0, y, s * 1.75], 0.01), box(0.09, 0.09, 3.4, M.steel, [s * 1.75, y, 0], 0.01));
+  const ring = mesh(new THREE.TorusGeometry(1.5, 0.07, 8, 56), M.cyan, [0, 7.6, 0], false); ring.rotation.x = Math.PI / 2; const hole = mesh(new THREE.CircleGeometry(1.46, 48), std('#060d1d', 1), [0, 7.62, 0], false); hole.rotation.x = Math.PI / 2; g.add(ring, hole);
+  if (ready) { const r = rocket(ready); r.position.y = 0.36; g.add(r); } return g;
+}
+
 /** The parts of a machine that do not depend on who looks at it. */
 export function buildMachine(m: Machine, number = 1, on = false, stage = 0): THREE.Group {
   const n = Number(m.kind.at(-1));
@@ -240,11 +259,12 @@ export function buildMachine(m: Machine, number = 1, on = false, stage = 0): THR
   if (m.kind.startsWith('cool')) return sockets([cooler1, cooler2, cooler3, cooler4][n - 1](), m.kind);
   if (m.kind.startsWith('net')) return sockets(modem(n), m.kind);
   if (m.kind.startsWith('hub')) return hub(m.kind === 'hubp' ? 'power' : m.kind === 'hubc' ? 'coolant' : 'network');
+  if (m.kind === 'pad') return launchPad(stage);
   if (isDecor(m.kind)) return decor(m.kind);
   return m.kind === 'coffee' ? coffeeMachine() : m.kind === 'desk' ? desk() : m.kind === 'dock' ? dock() : core(stage);
 }
 /** Everything about a machine that changes its shape or colours. */
-export const looksLike = (m: Machine, number: number, on: boolean, stage: number) => m.slots ? [m.kind, number, on && m.mode, ...m.slots.map(s => (s ? PART[s].id : '-'))].join() : m.kind === 'core' ? `core${stage}` : m.kind;
+export const looksLike = (m: Machine, number: number, on: boolean, stage: number) => m.slots ? [m.kind, number, on && m.mode, ...m.slots.map(s => (s ? PART[s].id : '-'))].join() : m.kind === 'core' || m.kind === 'pad' ? `${m.kind}${stage}` : m.kind;
 
 export function pendant(at: V3) {
   const g = new THREE.Group(); g.position.set(...at);

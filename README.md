@@ -23,10 +23,13 @@ Companies are saved in the `saves` folder, with backups. Copy that folder to mov
 | E | Open what you look at; hold to repair |
 | C | Pull a cable from what you look at, lay it on the floor and connect it. On a rack, press it again to switch between power, coolant and network. You can also hold C and let go on the other machine |
 | 1, 2, 3 | Shortcuts for power, coolant and network |
+| U | Upgrade the rack you look at. The Racks tab upgrades all of them |
 | G | Move a machine |
 | T, in the shop | Order it as a crate and carry it in together, for a discount |
 | H | High five |
 | 4, 5, 6 | Wave, dance or cheer |
+| Space | Jump, also onto low machines |
+| O | Orbit view, from level 13 |
 | V | See your own robot |
 | B | Shop |
 | Tab | Mission Board: campaign, products, racks, expansion |

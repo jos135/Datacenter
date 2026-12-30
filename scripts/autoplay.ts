@@ -3,6 +3,7 @@
 import { aiDemand, CORE, DEF, GENRE, GENRES, MODES, PART, PARTS, PLACES, productSlots, projectSlots, SCOPES, type PartType } from '../shared/catalog.ts';
 import { goalsDone, LEVELS } from '../shared/campaign.ts';
 import { apply, freePort, placeProblem, Refused } from '../shared/commands.ts';
+import { ROCKETS, SWARM } from '../shared/orbit.ts';
 import { PERKS, perkChoice, TOPICS } from '../shared/research.ts';
 import { newWorld, rackSpec, tick } from '../shared/sim.ts';
 import type { CableKind, Command, Kind, Machine, Mode, Player, World } from '../shared/types.ts';
@@ -129,8 +130,14 @@ export function autoplay(seed = 1, maxHours = 14, log = false) {
     if (w.level === 11 && w.machines.filter(m => m.kind === 'dock').length < 2) put('dock');
     if (w.level >= 9 && !w.ai.open) act({ c: 'openAi' }, 2);
     if (w.level === 12) { if (!w.machines.some(m => m.kind === 'core')) put('core'); else if (CORE[w.core.stage] && !w.projects.some(p => p.type === 'core')) act({ c: 'core' }, 3); }
+    if (w.level >= 13) {
+      if (!w.machines.some(m => m.kind === 'pad')) put('pad');
+      else if (w.swarm.ready) { if (!w.swarm.count) act({ c: 'liftoff' }, 2); }
+      else if (w.swarm.sats >= SWARM) { if (!w.projects.some(p => p.type === 'mind')) act({ c: 'awaken' }, 3); }
+      else if (!w.projects.some(p => p.type === 'sat')) act({ c: 'rocket', size: ROCKETS.findLastIndex(r => r.level <= w.level) + 1 }, 3);
+    }
     if (w.level >= 8) jobs();
-    if (w.level < 12 || !w.machines.some(m => m.kind === 'core') || w.projects.some(p => p.type === 'core')) grow();
+    if (w.level < 12 || w.projects.some(p => ['core', 'sat', 'mind'].includes(p.type))) grow();
     wait(3);
   }
   return { w: w as World, times, win, refused, done: goalsDone(w) };
