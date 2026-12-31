@@ -23,7 +23,9 @@ import { morph } from './ui/morph';
 import { board, choice, dealBar, newLogo, orbit, storePage, wardrobe, rename, updateBar, goalList, machine, menu, shop } from './ui/panels';
 import { logo } from './ui/logo';
 import { music } from './music';
-import { neighbours } from './neighbours';
+import { neighbours, render as renderTrack } from './neighbours';
+import { BATTLE, FEUD_LEVEL, HATCH, KNOCK, loudness, party as partyAt, speaker, theirs } from '../../shared/feud.ts';
+import { CLOSE, lane, lastHit, ZONE } from './battle';
 import { guide, GUIDE_STEPS, type Hint } from '../../shared/guide.ts';
 import { daylight, hour } from '../../shared/style.ts';
 import { View } from './view';
@@ -59,6 +61,7 @@ const todo: Record<string, (a: string) => void> = {
   open: a => { const [n, id] = a.split(':'); if (open?.name === n && !id) ui.close(); else ui.open(n, Number(id ?? 0)); }, close: () => ui.close(),
   cmd: a => cmd(JSON.parse(a)), shop: a => { choice.shop = a; }, place: a => controls.start(a), tray: () => controls.startTray(), bay: a => { choice.bay = Number(a); },
   move: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.start(m.kind, m.id); }, sell: a => { choice.sell = Number(a); },
+  buy: a => { choice.shop = a; ui.open('shop'); }, battle: () => { cmd({ c: 'battle' }); ui.close(); },
   copy: a => { const m = game.world?.machines.find(q => q.id === Number(a)); if (m) controls.copy(m); }, endRegular: a => { const id = Number(a); if (choice.cancel === id) { cmd({ c: 'endRegular', id }); choice.cancel = 0; } else choice.cancel = id; },
   tab: a => { choice.tab = a; if (open?.name !== 'board') ui.open('board'); else $('panel').querySelector('main')?.scrollTo(0, 0); },
   kind: a => { const g = GENRES.find(q => q.kind === a)!; Object.assign(choice.plan, { kind: a as Kind, genre: g.id }); if (!choice.typed) rename(); }, plan: a => { const q = JSON.parse(a); Object.assign(choice.plan, q); if (q.genre && !choice.typed) rename(); }, rename: () => rename(), newLogo: () => newLogo(),
@@ -187,12 +190,17 @@ function leave() { game.link?.close(); location.reload(); }
 // ---------- HUD ----------
 const tagEls = new Map<string, HTMLElement>(), v = new THREE.Vector3();
 function pin(el: HTMLElement, x: number, y: number, z: number) { v.set(x, y, z).project(view.camera); const ok = v.z < 1; el.style.display = ok ? '' : 'none'; if (ok) el.style.transform = `translate(${((v.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - v.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-100%)`; }
+const SHOUTS = ['Давай, давай!', 'More bass!', 'Раз, два, три!', 'Hey, computer people!', 'Louder, Kolya!', 'Хардбас!', 'Squat with us!', 'Is good song, yes?'];
 function tags() {
   const w = game.world!, keep = new Set<string>();
   const put = (id: string, text: string, cls: string, color: string, x: number, y: number, z: number) => { keep.add(id); let el = tagEls.get(id); if (!el) { el = document.createElement('div'); $('tags').append(el); tagEls.set(id, el); } if (el.textContent !== text) el.textContent = text; el.className = `tag ${cls}`; el.style.borderLeft = color ? `4px solid ${color}` : ''; pin(el, x, y, z); };
   for (const p of game.players) if (p.id !== game.you) { const q = view.where(p); put(p.id, p.name, '', p.color, q.x, 1.62, q.z); }
   for (const m of w.machines) if (m.fault) put(`f${m.id}`, `${DEF[m.kind].name} is broken`, 'alarm', '', m.x, DEF[m.kind].h + 0.45, m.z);
   for (const s of w.crisis?.spots ?? []) put(`s${s.id}`, CRISES[w.crisis!.type].spot, 'alarm', '', s.x, w.crisis!.type === 'flood' ? 0.7 : 1.65, s.z);
+  const f = w.feud, now2 = performance.now() / 1000, q = HATCH[w.location], x = PLACES[w.location].w / 2 - 0.1, s = f.duel && speaker(w);
+  if (view.raps.some(r => Math.abs(now2 - r) < 0.17)) put('rap', 'KNOCK', 'boom', '', x, q.high - 0.1, q.z); else if (f.answer && f.answer.wait <= 0) put('rap', f.answer.got ? `You: ${f.answer.got}` : 'Your turn: knock back', 'mark', '', x, q.high - 0.1, q.z);
+  else if (view.hatch > 0.9 && !f.answer && Math.hypot(controls.pos.x - x, controls.pos.z - q.z) < 6 && loudness(w)) { const n = Math.floor(now2 / 2.6); if (n % 3) put('rap', SHOUTS[n % SHOUTS.length], '', '', x, q.high - 0.1, q.z + (n % 3 - 1.5) * 0.7); }
+  if (s) { const hit = Object.values(f.duel!.hits).some(h => w.clock - h < 0.35); put('stage', hit ? 'BOOM' : 'Our speaker', hit ? 'boom' : 'mark', '', s.x, DEF[s.kind].h + 0.2, s.z); }
   for (const c of w.crates) put(`c${c.id}`, `${DEF[c.kind].name}${c.holders.length === 1 ? ', needs a hand' : ''}`, 'mark', '', c.x, 1.35, c.z);
   for (const [id, el] of tagEls) if (!keep.has(id)) { el.remove(); tagEls.delete(id); }
   const now = performance.now(); for (const q of [...marks]) if (now > q.until) { q.el.remove(); marks.splice(marks.indexOf(q), 1); } else pin(q.el, q.at.x, q.at.y + 0.1, q.at.z);
@@ -212,16 +220,33 @@ function hud() {
   showGuide(game.world!);
   const w = game.world!, l = LEVELS[w.level - 1], net = w.income - w.costs, load = Math.max(0, ...w.machines.filter(m => DEF[m.kind].feeds === 'power' && DEF[m.kind].role === 'source').map(m => m.s?.load ?? 0));
   html('goals', `<header><b class="ring">${w.level}</b><div><strong>${l.name}</strong><br><small>${w.finished ? 'Campaign complete' : l.chapter}</small></div></header>${w.finished ? '' : goalList(w)}${w.deals.filter(d => d.on).map(d => `<div class="goal deal"><span>${clock(d.left)}</span>${esc(d.client)}<small>${dealText(d)}</small>${dealBar(d)}</div>`).join('')}${w.deals.some(d => !d.on) ? '<div class="goal deal"><small>A big customer is waiting on the Market tab.</small></div>' : ''}${w.regulars.some(q => q.terms === null || q.more && w.compute >= growAt(q)) ? `<div class="goal deal"><small>${w.regulars.some(q => q.terms === null) ? 'A new regular customer is waiting' : 'A regular customer wants to grow'}. See the Market tab.</small></div>` : ''}${tip ? `<div class="goal tip"><b>Tip</b> ${esc(tip.text)}</div>` : w.level > 1 && TOPICS.some(q => q.level <= w.level && q.cost <= w.research.points && !knows(w, q.id) && (!q.needs || knows(w, q.needs))) ? '<div class="goal deal"><small>You have enough ideas for new research.</small></div>' : labTip(w) && !hint ? `<div class="goal tip"><b>Tip</b> ${labTip(w)}</div>` : ''}`);
-  html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span><span class="card">${String(Math.floor(hour(w) * 24)).padStart(2, '0')}:${String(Math.floor(hour(w) * 144 % 6) * 10).padStart(2, '0')}</span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
+  html('stats', `${w.heat ? `<span class="card low">Heat wave ${w.heat.wait > 0 ? `in ${clock(w.heat.wait)}` : clock(w.heat.left)}</span>` : ''}<span class="card"><b>${big(w.compute)}</b> compute</span>${load > 1 ? '<span class="card low">Power overload</span>' : ''}<span class="card ${net < 0 ? 'low' : 'up'}">${net < 0 ? '' : '+'}${cash(net)} a minute</span><span class="card"><b>${cash(w.money)}</b></span><span class="card">${String(Math.floor(hour(w) * 24)).padStart(2, '0')}:${String(Math.floor(hour(w) * 144 % 6) * 10).padStart(2, '0')}</span>${w.spirit >= 1 ? `<span class="card">Team spirit <b>+${Math.round((spiritBoost(w) - 1) * 100)}%</b></span>` : ''}${w.level >= FEUD_LEVEL && loudness(w) && !w.feud.duel ? `<span class="card ${loudness(w) > 1 ? 'low' : ''}">Neighbours: ${loudness(w) > 1 ? 'very loud' : 'party'} <kbd>N</kbd></span>` : ''}${(me()?.coffee ?? 0) > 0 ? `<span class="card">Coffee ${clock(me()!.coffee)}</span>` : ''}`);
   const live = w.products.filter(p => !w.projects.some(q => q.target === p.id)).sort((a, b) => Number(!!(b.viral || b.copy)) - Number(!!(a.viral || a.copy)) || b.age - a.age).slice(0, 4);
   const run = w.lab.run, lab = run ? `<div class="card due ${run.ask ? 'ready' : ''}"><span>${run.ask ? `Press L, ${clock(run.ask.left)}` : `${Math.floor(run.done / run.work * 100)}%`}</span><b>AI lab: ${esc(run.name)}</b><div class="bar"><i style="width:${(run.done / run.work * 100).toFixed(1)}%;background:var(--pink)"></i></div></div>` : '';
   html('work', lab + w.projects.slice(0, 5).map(p => `<div class="card"><span>${Math.floor(p.done / p.work * 100)}%</span>${['core', 'sat', 'mind'].includes(p.type) ? '' : logo(p.genre, p.logo, 20)}${esc(p.name)}<div class="bar"><i style="width:${(p.done / p.work * 100).toFixed(1)}%"></i></div></div>`).join('') + live.map(p => { const u = updateBar(w, p); return `<div class="card due ${u.ready ? 'ready' : ''} ${p.viral ? 'viral' : p.copy ? 'copied' : ''}"><span>${p.viral ? `Viral ${clock(p.viral)}` : p.copy ? 'Copied, update!' : u.text}</span>${logo(p.genre, p.logo, 20)}<b>${esc(p.name)}</b><div class="bar"><i style="width:${(u.v * 100).toFixed(1)}%;background:${u.color}"></i></div></div>`; }).join(''));
   const cr = w.crisis; $('crisis').hidden = !cr;
   if (cr) html('crisis', `<span>${clock(cr.left)}</span><strong>${CRISES[cr.type].name}</strong><p>${CRISES[cr.type].about}</p><div class="bar"><i style="width:${(1 - cr.spots.length / cr.total) * 100}%;background:var(--green)"></i></div><small>${cr.total - cr.spots.length} of ${cr.total} fixed. Hold E at each one${game.players.length > 1 ? ', and split up for a team bonus' : ''}.</small>`);
+  battle(w);
   setHum(w.machines.filter(m => m.s?.on).length);
 }
+/** The bass battle: who is louder, and a marker that has to be hit when it passes the middle. */
+function battle(w: World) {
+  const d = w.feud.duel, el = $('duel'); el.hidden = !d; if (!d) return;
+  html('duel', `<span>${clock(Math.min(BATTLE, d.left))}</span><strong>Bass battle: ${esc(theirs(w)[0])}</strong><div class="push"><i></i><b>You</b><b>Neighbours</b></div>${controls.onStage ? `<div class="lane"><u style="left:${(0.5 - CLOSE) * 100}%;right:${(0.5 - CLOSE) * 100}%"></u><u class="best" style="left:${(0.5 - ZONE) * 100}%;right:${(0.5 - ZONE) * 100}%"></u><em></em></div><small>Press <kbd>E</kbd> when the line passes the middle. <q></q></small>` : '<small>Stand near your speaker and look for the beat.</small>'}`);
+}
+let knocked = -1, asked = -1;
+/** Runs every frame: the marker of the battle, and the knocks on both sides of the wall. */
+function feud(w: World) {
+  const f = w.feud, now = performance.now() / 1000;
+  if (f.duel) {
+    const push = document.querySelector<HTMLElement>('#duel .push i'), mark = document.querySelector<HTMLElement>('#duel em'), word = document.querySelector<HTMLElement>('#duel q'), fresh = now - lastHit.at < 0.6;
+    if (push) push.style.width = `${f.duel.push}%`; if (mark) { mark.style.left = `${lane() * 100}%`; mark.className = fresh ? `q${lastHit.q}` : ''; } if (word) word.textContent = fresh ? ['Miss', 'Good', 'Perfect!'][lastHit.q] : '';
+  }
+  if (knocked >= 0 && f.knocks > knocked) play('knock'); knocked = f.knocks;
+  const id = f.answer?.id ?? -1; if (id !== asked) { asked = id; view.raps = []; if (f.answer && f.answer.wait > 0) for (let i = 0; i < f.answer.n; i++) { const wait = 0.5 + i * KNOCK; view.raps.push(now + wait); setTimeout(() => { if (asked === id) play('rap'); }, wait * 1000); } }
+}
 function prompt() {
-  const p = controls.prompts(), el = $('prompt'); el.hidden = !p; $('cross').hidden = ui.isOpen(); if (!p) return;
+  const p = controls.prompts(), el = $('prompt'); el.hidden = !p; el.classList.toggle('below', !!controls.aim.wall); $('cross').hidden = ui.isOpen(); if (!p) return;
   html('prompt', `<strong>${esc(p.title)}</strong>${p.info ? `<p>${esc(p.info)}</p>` : ''}<div>${p.keys.map(([k, t]) => `<span><kbd>${esc(k)}</kbd> ${esc(t)}</span>`).join('')}</div>${game.world && (controls.aim.machine?.fault || controls.aim.spot) ? '<div id="hold" class="bar"><i></i></div>' : ''}`);
   const bar = document.querySelector<HTMLElement>('#hold i'); if (bar) bar.style.width = `${controls.repair * 100}%`;
 }
@@ -235,19 +260,20 @@ canvas.addEventListener('wheel', e => { if (view.orbiting) view.orbit!.zoom(Math
 // The neighbours live behind the right wall. In space nobody can hear them.
 function nextDoor() {
   const far = PLACES[game.world!.location].w / 2 - view.camera.position.x; v.set(far + 1, 0, -view.camera.position.z).normalize();
-  return neighbours(game.world!.clock, far, v.dot(new THREE.Vector3(1, 0, 0).applyQuaternion(view.camera.quaternion)), !view.orbiting);
+  const w = game.world!, q = HATCH[w.location], gap = Math.hypot(far, q.z - view.camera.position.z), at = partyAt(w.clock);
+  return neighbours(view.orbiting ? null : { at: at < 0 ? w.clock : at, loud: loudness(w), far, side: v.dot(new THREE.Vector3(1, 0, 0).applyQuaternion(view.camera.quaternion)), clear: view.hatch * Math.min(1, 1.6 / (1 + (gap / 2.5) ** 2)) });
 }
 const timer = new THREE.Timer(); let frames = 0, since = 0, slow = 0;
 view.renderer.setAnimationLoop(() => {
   timer.update(); const real = timer.getDelta(), dt = Math.min(real, 0.05), t = timer.getElapsed();
   if (game.world) {
-    controls.update(dt); if (!view.orbiting) tags(); countdown(game.world.swarm.count); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis, nextDoor()); }
+    controls.update(dt); if (!view.orbiting) tags(); countdown(game.world.swarm.count); feud(game.world); guideMark(t); prompt(); if ((slow -= real) <= 0) { slow = 0.25; hud(); const h = hour(game.world); music(daylight(h) < 0.35, !!game.world.crisis, nextDoor()); }
     for (const b of [...bits]) { b.life -= dt; b.v.y -= dt * 2.6; b.v.multiplyScalar(1 - dt * 0.9); b.m.position.addScaledVector(b.v, dt); b.m.rotation.set(t * b.spin, t * b.spin * 0.7, 0); if (b.life < 0 || b.m.position.y < 0) { view.scene.remove(b.m); bits.splice(bits.indexOf(b), 1); } }
-  } else { neighbours(0, 0, 0, false); view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
+  } else { neighbours(null); view.camera.position.set(Math.sin(t * 0.1) * 1.5, 1.6, 1.8); view.camera.rotation.set(-0.05, Math.sin(t * 0.1) * 0.3, 0, 'YXZ'); }
   view.render(t, dt);
   frames++; since += real; if (since > 1) { $('fps').textContent = `${Math.round(frames / since)} fps`; frames = 0; since = 0; }
 });
 view.demo = demo(); applyPrefs(); start(); void hasServer().then(ok => { server = ok; if (ok && !$('start').hidden) start(); });
 
 // Lets the automated checks look at the game and take pictures.
-Object.assign(window, { g2g: { game, controls, view, ui, choice, cmd } });
+Object.assign(window, { g2g: { game, controls, view, ui, choice, cmd, renderTrack } });

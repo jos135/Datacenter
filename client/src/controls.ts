@@ -6,6 +6,8 @@ import { dropPos, onTray, planTray, TRAY, trayLength, TRAY_Y, type TrayPlan } fr
 import { repairSteps } from '../../shared/sim.ts';
 import { fx } from '../../shared/research.ts';
 import { planUpgrades } from '../../shared/upgrade.ts';
+import { FEUD_LEVEL, loudness, NEAR, speaker, WALL } from '../../shared/feud.ts';
+import { judge, lastHit } from './battle';
 import { prefs } from './prefs';
 import { EMOTES } from '../../shared/style.ts';
 import { CARRY_DISCOUNT, CRISES } from '../../shared/crew.ts';
@@ -18,7 +20,7 @@ import { EYE, View } from './view';
 
 export interface Ui { open: (panel: string, id?: number) => void; close: () => void; isOpen: () => boolean; chat: () => void; toast: (text: string, type?: string) => void }
 const R = 0.27, REACH = 4.2, REPAIR = 0.9;
-export type Aim = { machine?: Machine; board?: boolean; floor?: THREE.Vector3; loose?: Cable; cut?: Cable; tray?: Tray; crate?: Crate; spot?: { id: number; x: number; z: number; step: number } };
+export type Aim = { machine?: Machine; board?: boolean; floor?: THREE.Vector3; loose?: Cable; cut?: Cable; tray?: Tray; /** The wall of the neighbours. */ wall?: boolean; crate?: Crate; spot?: { id: number; x: number; z: number; step: number } };
 /** The crate this player is carrying. */
 const carried = () => game.world?.crates.find(c => c.holders.includes(game.you));
 
@@ -117,13 +119,17 @@ export class Controls {
     } else if (c) { if (a.machine) cmd({ c: 'cplug', id: a.machine.id }); else if (a.floor) { cmd({ c: 'cpoint', x: a.floor.x, z: a.floor.z }); play('click'); } }
     else if (a.board || a.machine || a.loose || a.crate || carried()) this.use();
   }
+  /** In reach of the speaker during a bass battle: then E plays the bass. */
+  get onStage() { const w = game.world, s = w?.feud.duel && speaker(w); return !!s && !held() && !carried() && Math.hypot(this.pos.x - s.x, this.pos.z - s.z) < NEAR; }
   use() {
+    if (this.onStage) { const q = judge(); lastHit.at = performance.now() / 1000; lastHit.q = q; play(`bass${q}`); cmd({ c: 'bass', q }); return; }
     const a = this.aim, m = a.machine, box = carried() ?? a.crate;
     if (box) { cmd({ c: 'lift', id: box.id }); return; }
     if (a.spot) return;
     if (held()) { if (m) cmd({ c: 'cplug', id: m.id }); return; }
     if (a.loose) { cmd({ c: 'cgrab', id: a.loose.id }); return; }
     if (a.board) { this.ui.open('board'); return; }
+    if (a.wall) { cmd({ c: 'knock' }); return; }
     if (!m || m.fault) return;
     if (m.kind === 'pad') { this.ui.open('orbit'); return; }
     if (m.kind === 'arcade' || m.kind === 'pong') { cmd({ c: 'play', id: m.id }); return; }
@@ -158,6 +164,7 @@ export class Controls {
     if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('board'); } return; }
     if (e.code === 'KeyO' && !e.repeat && game.world.level >= 13) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('orbit'); return; }
     if (e.code === 'KeyL' && !e.repeat && game.world.level >= LAB_LEVEL) { if (this.ui.isOpen()) this.ui.close(); else { choice.tab = 'ai'; this.ui.open('board'); } return; }
+    if (e.code === 'KeyN' && !e.repeat && game.world.level >= FEUD_LEVEL) { if (this.ui.isOpen()) this.ui.close(); else { choice.tab = 'feud'; this.ui.open('board'); } return; }
     if (e.code === 'KeyB' && !e.repeat) { if (this.ui.isOpen()) this.ui.close(); else this.ui.open('shop'); return; }
     if (this.ui.isOpen()) { if (e.code === 'KeyE' && !e.repeat) this.ui.close(); return; }
     this.keys.add(e.code);
@@ -240,6 +247,7 @@ export class Controls {
         const r = route(w, c); for (let i = 1; i < r.length; i++) { const [x0, z0] = r[i - 1], [x1, z1] = r[i], l = (x1 - x0) ** 2 + (z1 - z0) ** 2, k = l ? Math.max(0, Math.min(1, ((a.floor.x - x0) * (x1 - x0) + (a.floor.z - z0) * (z1 - z0)) / l)) : 0; if (Math.hypot(x0 + (x1 - x0) * k - a.floor.x, z0 + (z1 - z0) * k - a.floor.z) < 0.11) a.cut = c; }
       }
       if (w.trays.length && !box && !a.machine && !a.crate && !a.spot && !a.board && !a.loose && !a.cut) this.lookUp(a, near);
+      if (w.level >= FEUD_LEVEL && !box && !a.machine && !a.floor && !a.crate && !a.spot && !a.board && !a.cut && !a.tray && ray.direction.x > 0.2) { const l = (room.w / 2 - ray.origin.x) / ray.direction.x; a.wall = room.w / 2 - this.pos.x < WALL && l < near; }
     }
     this.aim = a;
     if (p) {
@@ -284,6 +292,7 @@ export class Controls {
   prompts(): { title: string; info?: string; keys: [string, string][] } | null {
     const w = game.world; if (!w || this.ui.isOpen()) return null;
     const p = this.placing, c = held(), a = this.aim, m = a.machine;
+    if (this.onStage) return null;
     if (p && p.copy !== undefined) {
       const q = this.copied(p), n = q?.wires.length ?? 0;
       return { title: `Copy of this rack, ${cash(this.price(p))}`, info: p.why || (q?.open.length ? `Connects ${n} of ${n + q.open.length} cables. Add a splitter near here for the rest.` : n ? `With the same parts and job. Cables that connect by themselves: ${n}.` : 'With the same parts and job. The original has no cables to copy.'), keys: [['Click', 'Place'], ['R', 'Turn'], ['X', 'Stop']] };
@@ -308,6 +317,7 @@ export class Controls {
       return { title, info, keys: [['E', m.kind === 'arcade' || m.kind === 'pong' ? 'Play' : d.role === 'pad' ? 'Orbit view' : d.role === 'coffee' ? 'Drink coffee' : 'Open'], ...wires, ...(m.slots && planUpgrades(w, [m]).changes.length ? [['U', 'Upgrade'] as [string, string]] : []), ...(['core', 'pad'].includes(d.role) ? [] : [['K', 'Copy'] as [string, string]]), ['G', 'Move']] };
     }
     if (a.cut) return { title: CABLE[a.cut.kind].name, info: a.cut.over ? 'Runs over the trays.' : undefined, keys: [...(a.cut.over ? [['Y', 'Lay it on the floor'] as [string, string]] : w.trays.length ? [['Y', 'Lead it over the trays'] as [string, string]] : []), ['X', 'Remove']] };
+    if (a.wall) { const f = w.feud, q = f.answer; return { title: q ? q.wait > 0 ? 'Listen and count' : q.got ? `You knocked ${q.got}` : 'Your turn: knock just as often' : loudness(w) ? 'The neighbours are having a party' : 'The neighbours are quiet', info: q ? q.wait > 0 ? 'Vadim knocks back.' : 'Then wait a moment.' : loudness(w) ? 'Ask them to stop. They like to test you first.' : undefined, keys: [['E', 'Knock'], ['N', 'All about the neighbours']] }; }
     if (a.tray) return { title: 'Cable tray', info: `${trayLength(a.tray)} m. Without it, its cables go back to the floor and stay connected.`, keys: [['X', 'Remove']] };
     return null;
   }

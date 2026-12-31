@@ -114,7 +114,7 @@ export function tickCrew(w: World, dt: number, players: Player[], emit: Emit) {
   if (w.crisis) {
     w.crisis.left -= dt;
     if (w.crisis.left <= 0) { emit({ type: 'toast', text: `The ${CRISES[w.crisis.type].name.toLowerCase()} is over. Everything runs normally again.` }); w.crisis = null; }
-  } else if (w.level >= 3 && w.machines.some(m => m.s?.on && m.slots) && (w.nextCrisis -= dt) <= 0) {
+  } else if (w.level >= 3 && !w.feud.duel && w.machines.some(m => m.s?.on && m.slots) && (w.nextCrisis -= dt) <= 0) {
     w.nextCrisis = 420 + random(w) * 300;
     const types = Object.keys(CRISES).filter(t => w.level >= (CRISES[t].level ?? 1)); startCrisis(w, types[Math.floor(random(w) * types.length)], players.length, emit);
   }

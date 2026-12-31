@@ -19,6 +19,8 @@ import { Orbit } from './world/orbit';
 import { glow, time } from './world/materials';
 import { Batches, type Placed } from './world/batches';
 import { outside } from './world/sky';
+import { HATCH, loudness, PEEK } from '../../shared/feud.ts';
+import { songTime } from './neighbours';
 import { daylight, hour } from '../../shared/style.ts';
 import { crateArt, spotArt, targetArt } from './world/props';
 import { buildPlace, type Room } from './world/places';
@@ -36,9 +38,19 @@ export class View {
   canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(68, 1, 0.05, 90);
   high = store.get('g2g-quality') !== 'low';
   private composer: EffectComposer; private ao: N8AOPass; private bloom: UnrealBloomPass;
-  private room: Room | null = null; private place = -1; private boardAt = -9;
+  private room: Room | null = null; private place = -1; private sign = ''; private boardAt = -9;
   private machines = new Map<number, Shown>(); private cables = new Map<number, { root?: THREE.Group; parts?: Placed; key: string }>(); private trays = new Map<number, Placed>(); private batches = new Batches(); private walkers = new Map<string, Walker>();
   private chunks = new Map<string, Chunk[]>(); private ghost: { root: THREE.Group; kind: string } | null = null;
+  /** How far the hatch of the neighbours is open, from 0 to 1. */
+  get hatch() { return this.room?.hatch.open ?? 0; }
+  /** Times at which the neighbours knock on the frame. */
+  raps: number[] = [];
+  private nextDoor(w: World, t: number, dt: number) {
+    if (!this.room) return; const f = w.feud, loud = game.world ? loudness(w) : 0, q = HATCH[w.location], x = PLACES[w.location].w / 2, a = f.answer;
+    const close = (px: number, pz: number) => Math.hypot(px - x, pz - q.z) < PEEK, open = !!game.world && (!!f.duel || !!a || loud > 0 && (f.friends || close(this.eye.x, this.eye.z) || game.players.some(p => p.id !== game.you && close(p.x, p.z))));
+    const now = performance.now() / 1000, rap = Math.max(0, ...this.raps.map(r => 1 - Math.abs(now - r) / 0.14));
+    this.room.hatch.update({ open, mode: a ? 'listen' : f.duel ? 'wild' : loud ? 'dance' : 'idle', beat: songTime() / 0.4, rap, look: THREE.MathUtils.clamp((this.eye.z - q.z) * 0.4, -0.9, 0.9) }, t, dt);
+  }
   private lights: THREE.PointLight[] = []; private frame = 0; private shownWorld: World | null = null; private rev = -1;
   private props = new Map<string, { root: THREE.Object3D; x: number; z: number }>();
   numbers = new Map<number, number>();
@@ -86,9 +98,9 @@ export class View {
 
   /** Brings the 3D world in line with what the server says. */
   private sync(w: World) {
-    if (w.location !== this.place) {
+    if (w.location !== this.place || w.name !== this.sign) {
       if (this.room) { this.scene.remove(this.room.root); this.room.root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); if (o instanceof THREE.Light) o.dispose(); }); }
-      this.room = buildPlace(w.location, w.name); this.scene.add(this.room.root); this.place = w.location; this.boardAt = -9;
+      this.room = buildPlace(w.location, w.name); this.scene.add(this.room.root); this.place = w.location; this.sign = w.name; this.boardAt = -9;
       // Trays hang from the roof, so a new building needs new ones.
       for (const t of this.trays.values()) t.remove(); this.trays.clear();
     }
@@ -273,7 +285,7 @@ export class View {
       const mine = held(); if (mine && this.handAt) this.lay(w, mine, this.handAt, this.handPlug ?? undefined);
       for (const c of w.cables) if (c.holder && c.holder !== game.you) { const p = game.players.find(q => q.id === c.holder); if (p) { const q = this.where(p); this.lay(w, c, [q.x - Math.sin(p.yaw) * 0.45, 0.45, q.z - Math.cos(p.yaw) * 0.45]); } }
       const h = hour(w), light = daylight(h); outside.uniforms.day.value = light; outside.uniforms.hour.value = h; this.room?.day(light); this.scene.environmentIntensity = 0.22 + 0.12 * light;
-      this.people(w, t, dt); this.fly(w, t);
+      this.people(w, t, dt); this.fly(w, t); this.nextDoor(w, t, dt);
       for (const c of w.crates) {
         const q = this.props.get(`crate${c.id}`); if (!q) continue;
         const mine = c.holders.includes(game.you), k = 1 - Math.exp(-dt * (mine ? 9 : 7)); let x = q.x, z = q.z;

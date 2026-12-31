@@ -6,6 +6,7 @@ import { andList, CRISES, slowdown, spiritBoost, stat, tickCrew, together } from
 import { fx, knows } from './research.ts';
 import { boost, HEAT, onLaunch, onUpdate, tickMarket } from './market.ts';
 import { houseName, labNeed, newLab, tickLab } from './lab.ts';
+import { HOST, newFeud, radio, tickFeud } from './feud.ts';
 import { newSwarm, ROCKETS, SAT, tickSwarm } from './orbit.ts';
 import { standAt, walkers } from './walk.ts';
 import type { Player, Product, CableKind, GameEvent, Machine, Plan, Project, World } from './types.ts';
@@ -30,7 +31,7 @@ export function newWorld(name: string, seed = 1): World {
     crates: [], crisis: null, nextCrisis: 240, spirit: 0, fiveIn: 0, crew: [],
     rivals: [], deals: [], dealsDone: 0, heat: null, nextSurprise: 60, news: [],
     research: { points: 0, done: [] }, perks: [], hats: [], lab: newLab(),
-    auto: { updates: false }, regulars: [], nextRegular: 45, awards: [],
+    auto: { updates: false }, regulars: [], nextRegular: 45, awards: [], feud: newFeud(),
   };
 }
 
@@ -193,6 +194,8 @@ export const carryOn = (w: World) => {
   const good = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
   w.deals = w.deals.filter(d => good(d.reward)); if (w.rivals.some(r => !good(r.income))) w.rivals = [];
   if (!good(w.earned)) w.earned = 1e8;
+  // Nobody is at the wall or the speaker when a company opens again.
+  w.feud = { ...newFeud(), ...w.feud, answer: null, duel: null };
   if (!good(w.money)) w.money = Math.max(2e7, 15 * (good(w.income) ? w.income : 0));
   return w;
 };
@@ -204,6 +207,9 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
 
   // Satellites work along with the racks that are set to build.
   const orbit = w.swarm.sats * SAT.cu; w.compute = r2(w.compute + orbit); pool.build += orbit;
+
+  // The radio of the neighbours runs on all racks that are not rented out.
+  if (w.feud.host) for (const k of ['build', 'mine', 'train', 'ai'] as const) pool[k] *= 1 - HOST;
 
   // The AI lab gets its share of these racks, all racks set to training, and whatever the products leave.
   const need = labNeed(w, dt), trained = Math.min(need, pool.train * dt), held = Math.min(need - trained, pool.build * w.lab.share * dt), speed = projectSpeed(w);
@@ -222,7 +228,7 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
   // Money
   const hl = halfLife(w);
   let income = 0;
-  for (const p of w.products) { p.age += dt; p.income = r2(p.peak * 0.5 ** (p.age / hl) * boost(p) * fx(w, 'legend', 1.1)); income += p.income; }
+  for (const p of w.products) { p.age += dt; p.income = r2(p.peak * 0.5 ** (p.age / hl) * boost(p) * fx(w, 'legend', 1.1) * radio(w)); income += p.income; }
   income += w.swarm.sats * SAT.income;
   income += tickRegulars(w, dt, pool.rent, emit);
   if (w.ai.open) {
@@ -267,7 +273,7 @@ export function tick(w: World, dt: number, emit: Emit, players: Player[] = []) {
     }
   }
   helpers(w, dt, emit); tickSwarm(w, dt, emit);
-  tickCrew(w, dt, players, emit); tickMarket(w, dt, pool.rent, emit); tickAwards(w, dt, emit);
+  tickCrew(w, dt, players, emit); tickMarket(w, dt, pool.rent, emit); tickFeud(w, dt, emit); tickAwards(w, dt, emit);
 
   if (!w.finished && goalsDone(w)) {
     const l = LEVELS[w.level - 1];

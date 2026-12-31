@@ -34,6 +34,8 @@ const bank: Record<string, () => void> = {
   fixed: () => [440, 660, 880].forEach((f, i) => note(f, i * 0.08, 0.2, 'sine', 0.25)),
   five: () => { note(1500, 0, 0.05, 'square', 0.16, 500); note(260, 0, 0.09, 'triangle', 0.5, 120); [784, 1047].forEach((f, i) => note(f, 0.1 + i * 0.08, 0.2, 'triangle', 0.2)); },
   game: () => [523, 659, 523, 784, 659, 1047].forEach((f, i) => note(f, i * 0.09, 0.08, 'square', 0.09)), hello: () => { note(620, 0, 0.1, 'sine', 0.2, 880); note(880, 0.12, 0.12, 'sine', 0.2); },
+  knock: () => { note(150, 0, 0.09, 'triangle', 0.6, 75); note(420, 0, 0.03, 'square', 0.07, 200); }, rap: () => { note(235, 0, 0.08, 'triangle', 0.55, 130); note(900, 0, 0.02, 'square', 0.06, 500); },
+  bass2: () => { note(330, 0, 0.16, 'sine', 0.7, 82); note(165, 0, 0.13, 'square', 0.12, 82); note(1320, 0.02, 0.1, 'triangle', 0.14); }, bass1: () => { note(260, 0, 0.14, 'sine', 0.55, 73); note(130, 0, 0.1, 'square', 0.09, 73); }, bass0: () => note(120, 0, 0.18, 'sawtooth', 0.09, 62),
   jump: () => note(220, 0, 0.12, 'sine', 0.16, 420), beep: () => note(880, 0, 0.12, 'square', 0.06),
   rocket: () => { for (let i = 0; i < 26; i++) note(50 + Math.random() * 40, i * 0.13, 0.3, 'sawtooth', 0.2 * (1 - i / 30), 35); note(120, 0, 3.4, 'triangle', 0.3, 420); },
   step: () => note(95 + Math.random() * 30, 0, 0.06, 'triangle', 0.09, 50),
